@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const http = require("node:http");
 const fs = require("node:fs/promises");
+const { appendFileSync } = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
 
@@ -9,6 +10,8 @@ const files = {
   "/app.js": ["app.js", "text/javascript"],
   "/style.css": ["style.css", "text/css"]
 };
+
+let checkpoint = "startup";
 
 async function main() {
   const server = http.createServer(async (request, response) => {
@@ -33,22 +36,27 @@ async function main() {
       const page = await context.newPage();
       const errors = [];
       page.on("pageerror", error => errors.push(error.message));
+      page.setDefaultTimeout(8000);
       await page.goto("http://127.0.0.1:" + server.address().port);
+      checkpoint = "palettes";
       for (const [label, palette] of [["Ocra", "ocra"], ["Verde", "verde"], ["Blu", "blu"]]) {
         await page.locator(".preview-tools").getByRole("button", {name: label}).click();
         assert.equal(await page.locator("html").getAttribute("data-palette"), palette);
       }
+      checkpoint = "demo";
       await page.getByRole("button", {name: "Attiva microfono"}).click();
       await page.waitForFunction(() => document.querySelector("#partial-text").textContent.length > 0);
       assert.ok(await page.locator("#full .meter .on").count());
       await page.getByRole("button", {name: "Spegni microfono"}).click();
       assert.equal(await page.locator("#history-count").innerText(), "4");
+      checkpoint = "clipboard";
       await page.getByRole("button", {name: "Apri pannello Appunti"}).click();
       const expected = await page.locator("#segments li p").first().innerText();
       await page.locator("#segments button").first().click();
       await page.waitForFunction(async text => (await navigator.clipboard.readText()) === text, expected);
       await page.keyboard.press("Escape");
 
+      checkpoint = "commands";
       await page.getByRole("button", {name: "Comandi vocali"}).click();
       await page.getByRole("button", {name: "Aggiungi comando"}).click();
       await page.getByRole("textbox", {name: "Frase pronunciata"}).last().fill("punto interrogativo");
@@ -58,6 +66,7 @@ async function main() {
       assert.equal(await page.getByRole("textbox", {name: "Frase pronunciata"}).last().inputValue(), "punto interrogativo");
       await page.keyboard.press("Escape");
 
+      checkpoint = "microphone";
       await page.getByRole("button", {name: "Impostazioni"}).click();
       await page.getByRole("checkbox", {name: "Simula dettatura e attività audio"}).uncheck();
       await page.getByRole("button", {name: "Chiudi impostazioni"}).click();
@@ -65,6 +74,7 @@ async function main() {
       await page.waitForSelector("#full .meter .on");
       await page.getByRole("button", {name: "Spegni microfono"}).click();
       assert.equal(await page.locator("#history-count").innerText(), "4");
+      checkpoint = "layout";
       await page.getByRole("button", {name: "Riduci a barra"}).click();
       assert.ok(await page.locator("#compact").isVisible());
       await page.getByRole("button", {name: "Espandi"}).click();
@@ -81,6 +91,7 @@ async function main() {
 }
 
 main().catch(error => {
-  console.error(error);
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, "checkpoint=" + checkpoint + "\n");
+  console.error(checkpoint, error);
   process.exitCode = 1;
 });
