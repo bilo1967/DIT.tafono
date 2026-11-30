@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"log"
+	"strings"
 	"runtime"
 	"syscall"
 	"time"
@@ -23,6 +24,7 @@ const (
 	keyAlt       = 0x12
 
 	inputKeyboard   = 1
+	keyReturn       = 0x0d
 	keyEventKeyUp   = 0x0002
 	keyEventUnicode = 0x0004
 )
@@ -42,6 +44,9 @@ var (
 	getGUIThreadInfo         = user32.NewProc("GetGUIThreadInfo")
 	getAsyncKeyState         = user32.NewProc("GetAsyncKeyState")
 	sendInput                = user32.NewProc("SendInput")
+	setWinEventHook          = user32.NewProc("SetWinEventHook")
+	unhookWinEvent           = user32.NewProc("UnhookWinEvent")
+	setForegroundWindow     = user32.NewProc("SetForegroundWindow")
 )
 
 type keyboardEvent struct {
@@ -115,7 +120,7 @@ func runInputTest() error {
 	defer close(requests)
 	go func() {
 		for target := range requests {
-			if err := insertAtFocus(target); err != nil {
+			if err := insertAtFocus(target, testSentence); err != nil {
 				log.Print(err)
 				continue
 			}
@@ -135,13 +140,26 @@ func runInputTest() error {
 			default:
 			}
 		}
-	})
+	}, nil)
 }
 
 // runHotkey keeps the Windows hook on a thread with its own message queue.
-func runHotkey(onEvent func(hotkeyEvent)) error {
+func runHotkey(onEvent func(hotkeyEvent), onForeground func(uintptr)) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
+
+	if onForeground != nil {
+		const eventSystemForeground = 0x0003
+		const wineventSkipOwnProcess = 0x0002
+		callback := syscall.NewCallback(func(_ uintptr, _ uint32, window uintptr, _, _ int32, _, _ uint32) uintptr {
+			if window != 0 { onForeground(window) }
+			return 0
+		})
+		hook, _, _ := setWinEventHook.Call(eventSystemForeground, eventSystemForeground, 0, callback, 0, 0, wineventSkipOwnProcess)
+		if hook != 0 { defer unhookWinEvent.Call(hook) }
+		window, _, _ := getForegroundWindow.Call()
+		onForeground(window)
+	}
 
 	var chord hotkey
 	callback := syscall.NewCallback(func(code int32, kind uintptr, key *keyboardEvent) uintptr {
@@ -192,6 +210,10 @@ func runHotkey(onEvent func(hotkeyEvent)) error {
 
 func currentFocus() focusTarget {
 	window, _, _ := getForegroundWindow.Call()
+	return focusForWindow(window)
+}
+
+func focusForWindow(window uintptr) focusTarget {
 	if window == 0 {
 		return focusTarget{}
 	}
@@ -214,15 +236,16 @@ func keyPressed(key uintptr) bool {
 	return state&0x8000 != 0
 }
 
-func insertAtFocus(target focusTarget) error {
+func insertAtFocus(target focusTarget, text string) error {
+	if text == "" { return nil }
 	if target.window == 0 {
-		return fmt.Errorf("nessun controllo con il focus all’attivazione")
+		return fmt.Errorf("no text destination had focus when dictation started")
 	}
 	// The hook sees key-up before Windows updates the asynchronous key state.
-	deadline := time.Now().Add(500 * time.Millisecond)
+	deadline := time.Now().Add(2 * time.Second)
 	for {
 		if currentFocus() != target {
-			return fmt.Errorf("il focus è cambiato: inserimento annullato")
+			return fmt.Errorf("the original destination no longer has focus")
 		}
 		if !keyPressed(keyLeftCtrl) && !keyPressed(keyRightCtrl) &&
 			!keyPressed(keyLeftWin) && !keyPressed(keyRightWin) &&
@@ -230,30 +253,35 @@ func insertAtFocus(target focusTarget) error {
 			break
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("modificatori ancora premuti: inserimento annullato")
+			return fmt.Errorf("modifier keys are still pressed")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	units := utf16.Encode([]rune(testSentence))
+	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+	units := utf16.Encode([]rune(text))
 	inputs := make([]input, 2*len(units))
 	for i, unit := range units {
 		for j, flags := range [2]uint32{keyEventUnicode, keyEventUnicode | keyEventKeyUp} {
 			event := &inputs[2*i+j]
 			event.kind = inputKeyboard
 			keyboard := (*keyboardInput)(unsafe.Pointer(&event.data))
-			*keyboard = keyboardInput{scanCode: unit, flags: flags}
+			if unit == '\n' {
+				*keyboard = keyboardInput{virtualKey: keyReturn, flags: flags & keyEventKeyUp}
+			} else {
+				*keyboard = keyboardInput{scanCode: unit, flags: flags}
+			}
 		}
 	}
 	if currentFocus() != target {
-		return fmt.Errorf("il focus è cambiato: inserimento annullato")
+		return fmt.Errorf("the original destination no longer has focus")
 	}
 	sent, _, err := sendInput.Call(uintptr(len(inputs)), uintptr(unsafe.Pointer(&inputs[0])), unsafe.Sizeof(inputs[0]))
 	if int(sent) != len(inputs) {
 		if err == syscall.Errno(0) {
-			return fmt.Errorf("SendInput ha accettato %d/%d eventi", sent, len(inputs))
+			return fmt.Errorf("SendInput accepted %d of %d events", sent, len(inputs))
 		}
-		return fmt.Errorf("SendInput ha accettato %d/%d eventi: %w", sent, len(inputs), err)
+		return fmt.Errorf("SendInput accepted %d of %d events: %w", sent, len(inputs), err)
 	}
 	return nil
 }

@@ -151,9 +151,26 @@ async function main() {
       await settings.getByRole("combobox", {name: "Recognition language"}).selectOption("English");
       assert.equal(await settings.getByRole("button", {name: "Active Community 64-L"}).count(), 0);
       await settings.getByRole("button", {name: "Download Pro 32-L · 002"}).click();
+      await settings.getByRole("status", {name: "Preparing Pro 32-L · 002"}).waitFor();
       await settings.getByRole("button", {name: "Cancel Pro 32-L · 002"}).click();
       await settings.getByRole("button", {name: "Download Pro 32-L · 002"}).waitFor();
+      assert.equal(await settings.getByRole("status", {name: "Preparing Pro 32-L · 002"}).count(), 0);
       await settings.close();
+
+      checkpoint = "commands-scroll";
+      await page.reload();
+      await page.evaluate(() => localStorage.setItem("taf.commands", JSON.stringify(
+        Array.from({length: 35}, (_, index) => ["Command " + index, "Replacement " + index])
+      )));
+      await page.reload();
+      await page.getByRole("button", {name: "Voice Commands"}).click();
+      const commandRows = page.locator("#command-rows");
+      assert.ok(await commandRows.evaluate(element => element.scrollHeight > element.clientHeight));
+      await commandRows.evaluate(element => { element.scrollTop = element.scrollHeight; });
+      assert.ok(await commandRows.evaluate(element => element.scrollTop > 0));
+      await page.getByRole("button", {name: "Save"}).click();
+      await page.getByRole("button", {name: "Voice Commands"}).waitFor();
+      assert.equal(await page.locator("#commands").isVisible(), false);
 
     } finally {
       await browser.close();

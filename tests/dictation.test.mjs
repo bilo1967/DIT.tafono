@@ -41,7 +41,7 @@ test("buffers audio while loading, drains the recorder and accepts the last fina
     onFinal: text => final.push(text),
     onPartial() {},
     onLevel() {},
-    onEnd: error => endings.push(error)
+    onEnd: (error, text) => endings.push({error, text})
   });
   assert.equal(session.start(""), true);
   assert.equal(session.start(""), false);
@@ -60,7 +60,7 @@ test("buffers audio while loading, drains the recorder and accepts the last fina
   fromKroko({type: "final", text: "una prova punto fermo"});
   assert.deepEqual(final, ["Una prova."]);
   fromKroko({type: "done"});
-  assert.deepEqual(endings, [undefined]);
+  assert.deepEqual(endings, [{error: undefined, text: "Una prova."}]);
   assert.equal(session.busy, false);
   assert.ok(statuses.includes("Finishing…"));
 });

@@ -18,9 +18,9 @@ import (
 )
 
 const (
-	compactWidth  = 328
+	compactWidth  = 428
 	compactHeight = 66
-	fullWidth     = 450
+	fullWidth     = 550
 	fullHeight    = 600
 )
 
@@ -44,6 +44,16 @@ type WindowService struct {
 	panelMu    sync.Mutex
 	panel      *application.WebviewWindow
 	panelState string
+	panelViews map[string]*application.WebviewWindow
+	panelRevision uint64
+
+	focusMu sync.Mutex
+	previousWindow uintptr
+	previousTarget focusTarget
+	pushTarget focusTarget
+	destination focusTarget
+	restoreDestination bool
+	destinationID uint64
 }
 
 func main() {
@@ -77,7 +87,7 @@ func main() {
 	app.RegisterService(application.NewService(models))
 	app.HandleStream("kroko-audio", models.audio)
 	app.OnShutdown(models.close)
-	service := &WindowService{app: app}
+	service := &WindowService{app: app, panelViews: make(map[string]*application.WebviewWindow)}
 	app.RegisterService(application.NewService(service))
 	service.window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "dictation",
@@ -167,13 +177,19 @@ func (s *WindowService) startHotkey() {
 			if !event.started && !event.released {
 				return
 			}
+			if event.started {
+				target := currentFocus()
+				s.focusMu.Lock()
+				s.pushTarget = target
+				s.focusMu.Unlock()
+			}
 			// Publish only the latest state if the frontend is slow.
 			select {
 			case <-changes:
 			default:
 			}
 			changes <- event.started
-		})
+		}, s.rememberForeground)
 		if err != nil {
 			s.app.Event.Emit("taf:hotkey-error")
 		}

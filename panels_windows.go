@@ -40,31 +40,38 @@ func (s *WindowService) OpenPanel(name, state string) error {
 		y = max(work.Y, min(y, work.Y+work.Height-height))
 	}
 	s.panelState = state
-	modal := s.app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name: name,
-		Title: title + " – DIT.tafono",
-		URL: "http://wails.localhost/?panel=" + name,
-		Width: width,
-		Height: height,
-		X: x,
-		Y: y,
-		InitialPosition: application.WindowXY,
-		Frameless:       true,
-		Hidden: true,
-		DisableResize: true,
-	})
+	s.panelRevision++
+	url := fmt.Sprintf("http://wails.localhost/?panel=%s&open=%d", name, s.panelRevision)
+	modal := s.panelViews[name]
+	if modal == nil {
+		modal = s.app.Window.NewWithOptions(application.WebviewWindowOptions{
+			Name: name,
+			Title: title + " – DIT.tafono",
+			URL: url,
+			Width: width,
+			Height: height,
+			X: x,
+			Y: y,
+			InitialPosition: application.WindowXY,
+			Frameless: true,
+			Hidden: true,
+			DisableResize: true,
+		})
+		s.panelViews[name] = modal
+		modal.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
+			if s.app.Context().Err() == nil {
+				event.Cancel()
+				s.dismissPanel(modal)
+			}
+		})
+	} else {
+		modal.SetPosition(x, y)
+		modal.SetURL(url)
+	}
 	s.panel = modal
-	modal.OnWindowEvent(events.Common.WindowClosing, func(_ *application.WindowEvent) {
-		s.panelMu.Lock()
-		if s.panel == modal {
-			s.panel = nil
-			s.panelState = ""
-		}
-		s.panelMu.Unlock()
-		s.app.Event.Emit("taf:panel-closed", name)
-	})
 	s.window.AttachModal(modal)
 	modal.Show()
+	modal.Focus()
 	return nil
 }
 
@@ -78,9 +85,22 @@ func (s *WindowService) ClosePanel() {
 	s.panelMu.Lock()
 	modal := s.panel
 	s.panelMu.Unlock()
-	if modal != nil {
-		modal.Close()
+	s.dismissPanel(modal)
+}
+
+func (s *WindowService) dismissPanel(modal *application.WebviewWindow) {
+	s.panelMu.Lock()
+	defer s.panelMu.Unlock()
+	if modal == nil || s.panel != modal {
+		return
 	}
+	s.panel = nil
+	s.panelState = ""
+	s.window.SetEnabled(true)
+	modal.Hide()
+	s.window.Show()
+	s.window.Focus()
+	s.app.Event.Emit("taf:panel-closed", modal.Name())
 }
 
 func (s *WindowService) PanelChange(change string) {

@@ -1,0 +1,87 @@
+//go:build !inputtest
+
+package main
+
+import (
+	"fmt"
+	"os"
+	"time"
+	"unsafe"
+)
+
+func (s *WindowService) rememberForeground(window uintptr) {
+	var process uint32
+	thread, _, _ := getWindowThreadProcessID.Call(window, uintptr(unsafe.Pointer(&process)))
+	if thread == 0 || process == uint32(os.Getpid()) {
+		return
+	}
+	target := focusForWindow(window)
+	s.focusMu.Lock()
+	if target.window != 0 || window != s.previousWindow {
+		s.previousTarget = target
+	}
+	s.previousWindow = window
+	s.focusMu.Unlock()
+}
+
+// CaptureDestination records the target of this dictation before it is decoded.
+func (s *WindowService) CaptureDestination(pushToTalk bool) uint64 {
+	s.focusMu.Lock()
+	defer s.focusMu.Unlock()
+
+	target := s.pushTarget
+	if !pushToTalk {
+		target = currentFocus()
+		if target.process == uint32(os.Getpid()) || target.window == 0 {
+			target = focusForWindow(s.previousWindow)
+			if target.window == 0 { target = s.previousTarget }
+		}
+	}
+	if target.process == uint32(os.Getpid()) {
+		target = focusTarget{}
+	}
+	s.destinationID++
+	s.destination = target
+	s.restoreDestination = !pushToTalk
+	return s.destinationID
+}
+
+func (s *WindowService) InsertDictation(id uint64, text string) error {
+	s.focusMu.Lock()
+	if id != s.destinationID {
+		s.focusMu.Unlock()
+		return fmt.Errorf("a new dictation has started")
+	}
+	target, restore := s.destination, s.restoreDestination
+	s.destination = focusTarget{}
+	s.focusMu.Unlock()
+
+	if text == "" {
+		return nil
+	}
+	if target.window == 0 {
+		return fmt.Errorf("no text destination had focus when dictation started")
+	}
+	if restore && currentFocus() != target {
+		// A mouse click can move focus to DIT.tafono. Only return focus if
+		// the user is still on our window, and the original control is intact.
+		foreground, _, _ := getForegroundWindow.Call()
+		var process uint32
+		thread, _, _ := getWindowThreadProcessID.Call(target.window, uintptr(unsafe.Pointer(&process)))
+		background := focusForWindow(target.window)
+		if foreground != uintptr(s.window.NativeWindow()) || uint32(thread) != target.thread ||
+			process != target.process || (background.window != 0 && background != target) {
+			return fmt.Errorf("the original destination no longer has focus")
+		}
+		setForegroundWindow.Call(target.window)
+		deadline := time.Now().Add(300 * time.Millisecond)
+		for currentFocus() != target {
+			foreground, _, _ = getForegroundWindow.Call()
+			if (foreground != uintptr(s.window.NativeWindow()) && foreground != target.window) || time.Now().After(deadline) {
+				return fmt.Errorf("could not restore the original destination")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	return insertAtFocus(target, text)
+}

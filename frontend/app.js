@@ -45,6 +45,8 @@ let micStatus = "Microphone off";
 let renderedModels = "";
 let hasProKey = false;
 let dictation;
+let destination;
+let inserting = false;
 let runEntries = [];
 let device = loadSetting("device", "");
 let commands = loadSetting("commands", initialCommands);
@@ -95,7 +97,15 @@ function updateModelControls() {
   for (const entry of modelCatalog.filter(item => item.language === language)) {
     const row = document.createElement("li");
     const title = document.createElement("span");
+    title.className = "model-name";
     title.textContent = entry.label;
+    if (entry.id === modelState.pending) {
+      const spinner = document.createElement("span");
+      spinner.className = "model-spinner";
+      spinner.setAttribute("role", "status");
+      spinner.setAttribute("aria-label", "Preparing " + entry.label);
+      title.append(spinner);
+    }
     const button = document.createElement("button");
     button.type = "button";
     button.className = "secondary";
@@ -405,7 +415,7 @@ function syncMic() {
   const next = held || latched;
   if (next === active) return;
   if (native) {
-    if (next && (!dictation || dictation.busy)) {
+    if (next && (!dictation || dictation.busy || inserting)) {
       held = latched = false;
       showNotice(dictation ? "Please wait for the current dictation to finish." : "Kroko is unavailable.");
       return;
@@ -413,6 +423,7 @@ function syncMic() {
     active = next;
     updateMicControls();
     if (active) {
+      destination = runtime.Call.ByName("main.WindowService.CaptureDestination", held && !latched).catch(() => null);
       runEntries = [];
       lastText = "";
       showDictationText();
@@ -720,12 +731,26 @@ if (externalPanel) {
         onFinal: receiveDictation,
         onPartial: showDictationText,
         onLevel: pulse,
-        onEnd: error => {
+        onEnd: async (error, text) => {
           held = latched = active = false;
           updateMicControls();
+          const target = destination;
+          destination = null;
           if (error) {
             displayStatus(error);
             showNotice(error);
+            return;
+          }
+          if (!text) return;
+          inserting = true;
+          try {
+            const id = await target;
+            if (id === null || id === undefined) throw Error("No saved destination.");
+            await runtime.Call.ByName("main.WindowService.InsertDictation", id, text);
+          } catch (error) {
+            showNotice("Could not insert text. You can copy it from Clipboard.");
+          } finally {
+            inserting = false;
           }
         }
       });

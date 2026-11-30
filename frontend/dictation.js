@@ -40,7 +40,7 @@ export function createDictation({openStream, getCommands, onStatus, onFinal, onP
     current.stream?.close();
     onLevel(0, 0);
     onPartial("");
-    onEnd(error);
+    onEnd(error, current.assembler.text);
   }
 
   function drain(current) {

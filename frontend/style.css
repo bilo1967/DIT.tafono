@@ -243,7 +243,9 @@ kbd { border: 1px solid var(--line); border-radius: 5px; padding: 2px 6px; }
 .segments .icon { color: var(--accent); }
 .command-head, .command-row { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr) 30px; gap: 7px; align-items: center; }
 .command-head { color: var(--soft); font-size: 12px; font-weight: 650; margin-bottom: -10px; }
-.command-rows { display: grid; gap: 6px; }
+#commands[open] { display: flex; flex-direction: column; overflow: hidden; }
+#command-form { grid-template-rows: auto minmax(0, 1fr) auto auto; flex: 1; min-height: 0; }
+.command-rows { display: grid; align-content: start; gap: 6px; overflow-y: auto; scrollbar-gutter: stable; padding: 3px 4px; }
 .command-row .icon { width: 30px; }
 .sheet-actions { display: flex; justify-content: flex-end; }
 .primary, .secondary {
@@ -283,8 +285,8 @@ html[data-layout="compact"] #notice { bottom: 3px; font-size: 10px; }
   background: #eff0ec;
 }
 .browser .preview-tools { display: flex; gap: 8px; align-items: center; color: #47504a; font-size: 12px; font-weight: 650; }
-.browser .shell { border-radius: 15px; width: min(450px, calc(100vw - 24px)); height: min(600px, calc(100dvh - 65px)); box-shadow: 0 14px 40px #26362b2b; }
-html[data-layout="compact"] .browser .shell { width: min(328px, calc(100vw - 24px)); height: 66px; border-radius: 100vmax; }
+.browser .shell { border-radius: 15px; width: min(550px, calc(100vw - 24px)); height: min(600px, calc(100dvh - 65px)); box-shadow: 0 14px 40px #26362b2b; }
+html[data-layout="compact"] .browser .shell { width: min(428px, calc(100vw - 24px)); height: 66px; border-radius: 100vmax; }
 
 @media (prefers-reduced-motion: reduce) {
   .cursor, .meter > i { animation: none; transition: none; }
@@ -310,3 +312,25 @@ html[data-layout="compact"] .browser .shell { width: min(328px, calc(100vw - 24p
 .model-error { margin: 4px 0; color: #983d35; }
 #pro-license summary { cursor: pointer; }
 #pro-key-form { margin-top: 6px; }
+
+.compact-status, .readout > span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+
+.model-name { display: inline-flex; align-items: center; gap: 8px; }
+.model-spinner {
+  display: inline-block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: model-spin .8s linear infinite;
+}
+@keyframes model-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .model-spinner { animation: none; }
+}
