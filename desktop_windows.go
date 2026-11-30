@@ -19,8 +19,8 @@ import (
 const (
 	compactWidth  = 328
 	compactHeight = 66
-	fullWidth     = 390
-	fullHeight    = 520
+	fullWidth     = 450
+	fullHeight    = 600
 )
 
 //go:embed frontend/*
@@ -28,6 +28,7 @@ var frontend embed.FS
 
 var (
 	getWindowRect      = user32.NewProc("GetWindowRect")
+	getDPIForWindow    = user32.NewProc("GetDpiForWindow")
 	setWindowRgn       = user32.NewProc("SetWindowRgn")
 	gdi32              = syscall.NewLazyDLL("gdi32.dll")
 	createRoundRectRgn = gdi32.NewProc("CreateRoundRectRgn")
@@ -39,6 +40,9 @@ type WindowService struct {
 	window     *application.WebviewWindow
 	hotkeyOnce sync.Once
 	lastShape  atomic.Uint64
+	panelMu    sync.Mutex
+	panel      *application.WebviewWindow
+	panelState string
 }
 
 func main() {
@@ -98,7 +102,7 @@ func (s *WindowService) SetCompact(compact bool) {
 	s.hotkeyOnce.Do(s.startHotkey)
 }
 
-// shapeWindow clips the compact window region so its transparent corners pass mouse input through.
+// shapeWindow clips the transparent corners so they pass mouse input through.
 func (s *WindowService) shapeWindow() {
 	handle := uintptr(s.window.NativeWindow())
 	if handle == 0 {
@@ -114,11 +118,12 @@ func (s *WindowService) shapeWindow() {
 	if s.lastShape.Swap(size) == size {
 		return
 	}
+	diameter := uintptr(height)
 	if height >= width {
-		setWindowRgn.Call(handle, 0, 1)
-		return
+		dpi, _, _ := getDPIForWindow.Call(handle)
+		diameter = 30 * max(dpi, 96) / 96
 	}
-	region, _, _ := createRoundRectRgn.Call(0, 0, uintptr(width+1), uintptr(height+1), uintptr(height), uintptr(height))
+	region, _, _ := createRoundRectRgn.Call(0, 0, uintptr(width+1), uintptr(height+1), diameter, diameter)
 	if region == 0 {
 		return
 	}

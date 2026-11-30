@@ -63,7 +63,7 @@ svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColo
 .drag button { -webkit-app-region: no-drag; }
 
 .shell, .full { width: 100%; height: 100%; }
-.full { position: relative; display: grid; grid-template-rows: 53px minmax(0, 1fr) 70px; overflow: hidden; background: var(--paper); }
+.full { border-radius: 15px; position: relative; display: grid; grid-template-rows: 53px minmax(0, 1fr) 70px; overflow: hidden; background: var(--paper); }
 .titlebar, .footer, .compact { color: var(--light); }
 .titlebar {
   display: flex;
@@ -95,7 +95,7 @@ svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColo
   color: var(--accent);
   font-weight: 700;
 }
-.paragraph { font-size: clamp(20px, 5.7vw, 23px); line-height: 1.48; letter-spacing: -.013em; margin: 0; overflow-wrap: anywhere; }
+.paragraph { font-size: 19px; line-height: 1.48; letter-spacing: -.013em; margin: 0; overflow-wrap: anywhere; }
 .partial { color: var(--soft); }
 .cursor { display: inline-block; vertical-align: -.13em; margin-left: .14em; width: 2px; height: 1em; background: var(--accent); animation: blink 1.2s steps(2) infinite; }
 @keyframes blink { 65% { opacity: .15; } }
@@ -163,19 +163,27 @@ svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColo
 
 .sheet {
   color: var(--ink);
-  z-index: 1;
-  position: absolute;
-  inset: auto 0 70px;
-  width: 100%;
+  width: min(460px, calc(100vw - 24px));
   max-width: none;
+  max-height: calc(100dvh - 24px);
   padding: 0;
-  border: 0;
-  border-top: 1px solid var(--line);
+  border: 1px solid var(--line);
+  border-radius: 13px;
   background: var(--sheet);
-  box-shadow: 0 -6px 24px #251d141a;
-  max-height: calc(100% - 123px);
-  margin: 0;
+  box-shadow: 0 20px 60px #251d1442;
 }
+.sheet::backdrop { background: #28252050; }
+.external-panel .sheet {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+}
+.external-panel #notice { bottom: 12px; }
 .sheet-header {
   position: sticky;
   top: 0;
@@ -224,8 +232,12 @@ kbd { border: 1px solid var(--line); border-radius: 5px; padding: 2px 6px; }
 .check { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .check input { accent-color: var(--accent); }
 .segments { list-style: none; margin: 0; padding: 0 16px; }
-.segments li { border-bottom: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr) 35px; gap: 7px; align-items: start; padding: 11px 1px; }
+.segments li { border-bottom: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr) 35px 35px; gap: 7px; align-items: start; padding: 11px 1px; }
 .segments li:last-child { border-bottom: 0; }
+.segments li.empty { display: block; color: var(--soft); }
+.segments .danger, .history-actions .danger { color: #983d35; }
+.history-actions { padding: 10px 19px; border-top: 1px solid var(--line); }
+.history-actions button:disabled { opacity: .5; cursor: default; }
 .segments p { margin: 2px 0; overflow-wrap: anywhere; }
 .segments time { color: var(--quiet); font-size: 11px; }
 .segments .icon { color: var(--accent); }
@@ -259,6 +271,7 @@ kbd { border: 1px solid var(--line); border-radius: 5px; padding: 2px 6px; }
   font-size: 12px;
   pointer-events: none;
 }
+.sheet #notice { bottom: 10px; }
 html[data-layout="compact"] #notice { bottom: 3px; font-size: 10px; }
 
 .browser {
@@ -270,7 +283,7 @@ html[data-layout="compact"] #notice { bottom: 3px; font-size: 10px; }
   background: #eff0ec;
 }
 .browser .preview-tools { display: flex; gap: 8px; align-items: center; color: #47504a; font-size: 12px; font-weight: 650; }
-.browser .shell { width: min(390px, calc(100vw - 24px)); height: min(520px, calc(100dvh - 65px)); box-shadow: 0 14px 40px #26362b2b; }
+.browser .shell { border-radius: 15px; width: min(450px, calc(100vw - 24px)); height: min(600px, calc(100dvh - 65px)); box-shadow: 0 14px 40px #26362b2b; }
 html[data-layout="compact"] .browser .shell { width: min(328px, calc(100vw - 24px)); height: 66px; border-radius: 100vmax; }
 
 @media (prefers-reduced-motion: reduce) {

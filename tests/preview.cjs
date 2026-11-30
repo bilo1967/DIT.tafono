@@ -93,6 +93,18 @@ async function main() {
       await page.getByRole("button", {name: "Spegni microfono"}).click();
       assert.equal(await page.locator("#history-count").innerText(), "4");
       assert.equal(await page.locator("html").getAttribute("data-test-microphone-stopped"), "true");
+
+      checkpoint = "history-removal";
+      await page.getByRole("button", {name: "Apri pannello Appunti"}).click();
+      assert.equal(await page.locator("#history").evaluate(dialog => dialog.matches(":modal")), true);
+      await page.getByRole("button", {name: "Elimina segmento delle", exact: false}).first().click();
+      assert.equal(await page.locator("#history-count").innerText(), "3");
+      await page.getByRole("button", {name: "Svuota Appunti"}).click();
+      assert.equal(await page.locator("#history-count").innerText(), "0");
+      assert.ok(await page.getByText("Nessun segmento acquisito.").isVisible());
+      assert.ok(await page.getByRole("button", {name: "Svuota Appunti"}).isDisabled());
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), expected);
+      await page.keyboard.press("Escape");
       checkpoint = "layout";
       await page.getByRole("button", {name: "Riduci a barra"}).click();
       assert.ok(await page.locator("#compact").isVisible());

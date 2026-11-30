@@ -8,7 +8,7 @@ Scarica l’artefatto `DIT.tafono-windows-amd64` dall’ultima esecuzione riusci
 
 - Fai clic sul microfono per accenderlo o spegnerlo. Puoi anche tenere premuto **Ctrl**, poi premere **Win**. Il microfono si spegne quando rilasci uno dei due tasti, se non lo avevi già attivato con un clic.
 - Apri le **Impostazioni** per passare fra ocra, verde e blu. Disattiva **Simula dettatura e attività audio** per provare il misuratore con il microfono reale.
-- Gli Appunti contengono i segmenti della sessione corrente. Il pulsante accanto a ogni segmento lo copia negli Appunti di Windows.
+- Impostazioni, Comandi vocali e Appunti si aprono in finestre modali. Negli Appunti puoi copiare o eliminare singoli segmenti e svuotare l’intera cronologia della sessione.
 - Il testo, i comandi vocali e l’inserimento nell’applicazione attiva saranno collegati alla pipeline di [LS.DIT](https://github.com/bilo1967/LS.DIT) dopo la revisione dell’interfaccia.
 
 ## Compilazione

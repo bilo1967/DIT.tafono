@@ -2,6 +2,8 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const root = document.documentElement;
 const native = location.hostname === "wails.localhost";
+const requestedPanel = new URLSearchParams(location.search).get("panel");
+const externalPanel = native && ["settings", "commands", "history"].includes(requestedPanel) ? requestedPanel : null;
 const palettes = {ocra: "Ocra", verde: "Verde", blu: "Blu"};
 const phrases = [
   ["Per il seminario di giovedì, prepariamo una scheda con i termini principali e ", "condividiamola con il gruppo prima della lezione."],
@@ -38,10 +40,12 @@ let lastText = phrases[0].join("");
 let demo = loadSetting("demo", true);
 let device = loadSetting("device", "");
 let commands = loadSetting("commands", initialCommands);
+let nextSegmentID = 4;
+let historyVersion = 0;
 let history = demo ? [
-  {text: lastText, time: "10:42"},
-  {text: "Aggiungiamo gli esempi alla fine della scheda.", time: "10:39"},
-  {text: "La riunione di preparazione è fissata per le nove.", time: "10:37"}
+  {id: 3, text: lastText, time: "10:42"},
+  {id: 2, text: "Aggiungiamo gli esempi alla fine della scheda.", time: "10:39"},
+  {id: 1, text: "La riunione di preparazione è fissata per le nove.", time: "10:37"}
 ] : [];
 let openPanel;
 let panelTrigger;
@@ -129,9 +133,11 @@ function renderHistory() {
   $("#history-count").textContent = history.length;
   const list = $("#segments");
   list.replaceChildren();
+  $("#clear-history").disabled = history.length === 0;
   if (!history.length) {
     const li = document.createElement("li");
     li.textContent = "Nessun segmento acquisito.";
+    li.className = "empty";
     list.append(li);
     return;
   }
@@ -162,7 +168,20 @@ function renderHistory() {
         showNotice("Impossibile copiare il segmento.");
       }
     };
-    item.append(content, copy);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "icon danger";
+    remove.title = "Elimina segmento";
+    remove.setAttribute("aria-label", "Elimina segmento delle " + segment.time);
+    remove.innerHTML = '<svg aria-hidden="true"><use href="#i-trash"/></svg>';
+    remove.onclick = async () => {
+      const index = history.findIndex(entry => entry.id === segment.id);
+      if (await submitPanelChange("delete", segment.id)) {
+        const buttons = list.querySelectorAll("button.danger");
+        (buttons[Math.min(index, buttons.length - 1)] || $("#history [data-dismiss]")).focus();
+      }
+    };
+    item.append(content, copy, remove);
     list.append(item);
   }
 }
@@ -185,9 +204,9 @@ function beginDemo() {
   return () => {
     if (performance.now() - started >= 180) {
       lastText = parts.join("");
-      history.unshift({text: lastText, time: timestamp()});
+      history.unshift({id: nextSegmentID++, text: lastText, time: timestamp()});
       if (history.length > 50) history.pop();
-      renderHistory();
+      historyChanged();
     }
   };
 }
@@ -283,30 +302,119 @@ function addCommandRow(phrase = "", output = "") {
   return spoken;
 }
 
-function closePanel(restoreFocus = true) {
-  if (!openPanel) return;
-  openPanel.close();
-  panelTrigger.setAttribute("aria-expanded", "false");
-  if (restoreFocus) panelTrigger.focus();
-  openPanel = null;
-  panelTrigger = null;
+function historyChanged() {
+  renderHistory();
+  if (externalPanel) return;
+  historyVersion++;
+  if (runtime && panelTrigger?.dataset.panel === "history") {
+    const snapshot = JSON.stringify({history, historyVersion});
+    void runtime.Call.ByName("main.WindowService.PanelHistory", snapshot).catch(console.error);
+  }
 }
 
-function showPanel(trigger) {
-  const dialog = $("#" + trigger.dataset.panel);
-  const wasOpen = openPanel === dialog;
-  closePanel(false);
-  if (wasOpen) return;
+function applyPanelChange(action, value) {
+  switch (action) {
+    case "palette":
+      applyPalette(value);
+      break;
+    case "commands":
+      commands = value;
+      saveSetting("commands", commands);
+      break;
+    case "delete":
+    case "clear":
+      history = action === "clear" ? [] : history.filter(segment => segment.id !== value);
+      historyChanged();
+      break;
+    case "demo":
+      latched = held = false;
+      syncMic();
+      demo = value;
+      demoCheck.checked = demo;
+      saveSetting("demo", demo);
+      $("#sample-mark").hidden = !demo;
+      showText(demo ? lastText : "In attesa di dettatura.");
+      break;
+    case "device": {
+      device = value;
+      saveSetting("device", device);
+      deviceSelect.value = value;
+      if (active && !demo) {
+        const previousLatch = latched;
+        const previousHold = held;
+        latched = held = false;
+        syncMic();
+        latched = previousLatch;
+        held = previousHold;
+        syncMic();
+      }
+      break;
+    }
+  }
+}
+
+async function submitPanelChange(action, value) {
+  if (externalPanel) {
+    try {
+      await runtime.Call.ByName("main.WindowService.PanelChange", JSON.stringify({action, value}));
+    } catch (error) {
+      console.error(error);
+      showNotice("Impossibile salvare la modifica.");
+      return false;
+    }
+  }
+  applyPanelChange(action, value);
+  return true;
+}
+
+function preparePanel(dialog) {
   if (dialog.id === "commands") {
     $("#command-rows").replaceChildren();
     commands.forEach(([phrase, output]) => addCommandRow(phrase, output));
   }
   if (dialog.id === "settings") loadDevices().catch(() => {});
-  openPanel = dialog;
+  dialog.append($("#notice"));
+}
+
+function resetPanelTrigger(restoreFocus = true) {
+  if (!panelTrigger) return;
+  panelTrigger.setAttribute("aria-expanded", "false");
+  if (restoreFocus) panelTrigger.focus();
+  panelTrigger = null;
+}
+
+function closePanel(restoreFocus = true) {
+  if (externalPanel) {
+    void runtime.Call.ByName("main.WindowService.ClosePanel").catch(() => showNotice("Impossibile chiudere la finestra."));
+    return;
+  }
+  if (!openPanel) return;
+  document.body.append($("#notice"));
+  openPanel.close();
+  openPanel = null;
+  resetPanelTrigger(restoreFocus);
+}
+
+async function showPanel(trigger) {
+  if (panelTrigger) return;
   panelTrigger = trigger;
   trigger.setAttribute("aria-expanded", "true");
-  dialog.show();
-  dialog.querySelector("[data-dismiss]").focus();
+  const name = trigger.dataset.panel;
+  if (native) {
+    try {
+      const state = JSON.stringify({palette: root.dataset.palette, demo, device, commands, history, historyVersion});
+      await runtime.Call.ByName("main.WindowService.OpenPanel", name, state);
+    } catch (error) {
+      console.error(error);
+      resetPanelTrigger();
+      showNotice("Impossibile aprire la finestra.");
+    }
+    return;
+  }
+  openPanel = $("#" + name);
+  preparePanel(openPanel);
+  openPanel.showModal();
+  openPanel.querySelector("[data-dismiss]").focus();
 }
 
 function setHeld(value) {
@@ -320,7 +428,7 @@ $$("[data-palettes]").forEach(group => {
     button.type = "button";
     button.dataset.palette = choice;
     button.textContent = name;
-    button.onclick = () => applyPalette(choice);
+    button.onclick = () => submitPanelChange("palette", choice);
     group.append(button);
   }
 });
@@ -330,7 +438,8 @@ $$("[data-mic]").forEach(button => button.onclick = () => {
   syncMic();
 });
 $$("[data-panel]").forEach(button => {
-  button.setAttribute("aria-controls", button.dataset.panel);
+  button.setAttribute("aria-haspopup", "dialog");
+  if (!native) button.setAttribute("aria-controls", button.dataset.panel);
   button.setAttribute("aria-expanded", "false");
   button.onclick = () => showPanel(button);
 });
@@ -354,38 +463,26 @@ $("#reopen").onclick = () => {
   $("#reopen").hidden = true;
 };
 $("#add-command").onclick = () => addCommandRow().focus();
-$("#command-form").onsubmit = event => {
+$("#command-form").onsubmit = async event => {
   event.preventDefault();
-  commands = $$(".command-row").map(row => [...row.querySelectorAll("input")].map(input => input.value));
-  saveSetting("commands", commands);
-  closePanel();
+  const rows = $$(".command-row").map(row => [...row.querySelectorAll("input")].map(input => input.value));
+  if (await submitPanelChange("commands", rows)) closePanel();
 };
-demoCheck.checked = demo;
-demoCheck.onchange = () => {
-  latched = false;
-  held = false;
-  syncMic();
-  demo = demoCheck.checked;
-  saveSetting("demo", demo);
-  $("#sample-mark").hidden = !demo;
-  showText(demo ? lastText : "In attesa di dettatura.");
+$("#clear-history").onclick = async () => {
+  if (await submitPanelChange("clear", null)) $("#history [data-dismiss]").focus();
 };
-deviceSelect.onchange = () => {
-  device = deviceSelect.value;
-  saveSetting("device", device);
-  if (active && !demo) {
-    const previousLatch = latched;
-    const previousHold = held;
-    latched = held = false;
-    syncMic();
-    latched = previousLatch;
-    held = previousHold;
-    syncMic();
-  }
+demoCheck.onchange = async () => {
+  if (!await submitPanelChange("demo", demoCheck.checked)) demoCheck.checked = demo;
+};
+deviceSelect.onchange = async () => {
+  if (!await submitPanelChange("device", deviceSelect.value)) deviceSelect.value = device;
 };
 document.addEventListener("keydown", event => {
-  if (event.key === "Escape" && openPanel) closePanel();
-  if (!native && !$("#shell").hidden && event.ctrlKey && event.key === "Meta" && !event.repeat) setHeld(true);
+  if (event.key === "Escape" && (openPanel || externalPanel)) {
+    event.preventDefault();
+    closePanel();
+  }
+  if (!native && !openPanel && !$("#shell").hidden && event.ctrlKey && event.key === "Meta" && !event.repeat) setHeld(true);
 });
 if (!native) {
   document.body.classList.add("browser");
@@ -395,20 +492,58 @@ if (!native) {
   });
   window.addEventListener("blur", () => { if (held) setHeld(false); });
 }
-applyPalette(loadSetting("palette", "ocra"));
-displayLayout();
-renderHistory();
-$("#sample-mark").hidden = !demo;
-showText(demo ? lastText : "In attesa di dettatura.");
-if (native) {
+if (externalPanel) {
+  document.body.classList.add("external-panel");
+  $("#shell").hidden = true;
+  const dialog = $("#" + externalPanel);
   try {
-    const client = await import("/wails/runtime.js");
-    client.Events.On("taf:hotkey", event => setHeld(event.data === true));
-    client.Events.On("taf:hotkey-error", () => showNotice("Scorciatoia globale non disponibile."));
-    runtime = client;
-    await client.Call.ByName("main.WindowService.SetCompact", true);
+    runtime = await import("/wails/runtime.js");
+    const state = JSON.parse(await runtime.Call.ByName("main.WindowService.PanelState"));
+    ({demo, device, commands, history, historyVersion} = state);
+    applyPalette(state.palette);
+    demoCheck.checked = demo;
+    renderHistory();
+    preparePanel(dialog);
+    dialog.show();
+    dialog.querySelector("[data-dismiss]").focus();
+    if (externalPanel === "history") {
+      runtime.Events.On("taf:panel-history", event => {
+        const snapshot = JSON.parse(event.data);
+        if (snapshot.historyVersion < historyVersion) return;
+        ({history, historyVersion} = snapshot);
+        renderHistory();
+      });
+    }
   } catch (error) {
     console.error(error);
-    showNotice("Controlli della finestra non disponibili.");
+    dialog.show();
+    showNotice("Impossibile caricare i dati della finestra.");
+  }
+} else {
+  applyPalette(loadSetting("palette", "ocra"));
+  displayLayout();
+  renderHistory();
+  demoCheck.checked = demo;
+  $("#sample-mark").hidden = !demo;
+  showText(demo ? lastText : "In attesa di dettatura.");
+  loadDevices().catch(() => {});
+  if (native) {
+    try {
+      runtime = await import("/wails/runtime.js");
+      runtime.Events.On("taf:hotkey", event => setHeld(event.data === true));
+      runtime.Events.On("taf:hotkey-error", () => showNotice("Scorciatoia globale non disponibile."));
+      runtime.Events.On("taf:panel-change", event => {
+        const {action, value} = JSON.parse(event.data);
+        if (action === "device" && ![...deviceSelect.options].some(option => option.value === value)) {
+          deviceSelect.add(new Option("Microfono selezionato", value));
+        }
+        applyPanelChange(action, value);
+      });
+      runtime.Events.On("taf:panel-closed", () => resetPanelTrigger());
+      await runtime.Call.ByName("main.WindowService.SetCompact", true);
+    } catch (error) {
+      console.error(error);
+      showNotice("Controlli della finestra non disponibili.");
+    }
   }
 }
