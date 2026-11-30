@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -90,7 +89,6 @@ func runKrokoAudio(conn *application.StreamConn, process *krokoProcess, model kr
 
 	results := make(chan error, 1)
 	go func() {
-		seenFinal := false
 		for {
 			_, message, err := socket.ReadMessage()
 			if err != nil { results <- err; return }
@@ -99,21 +97,15 @@ func runKrokoAudio(conn *application.StreamConn, process *krokoProcess, model kr
 				Text string `json:"text"`
 				Type string `json:"type"`
 				IsFinal bool `json:"is_final"`
-				Tokens []string `json:"tokens"`
 			}
 			if json.Unmarshal(message, &result) != nil { continue }
 			packet := map[string]string{"type": "interim", "text": result.Text}
 			if result.IsFinal || result.Type == "final" {
-				if result.Text == "" && len(result.Tokens) == 0 { continue }
+				if result.Text == "" { continue }
 				packet["type"] = "final"
-				text := result.Text
-				if len(result.Tokens) > 0 {
-					text = strings.Join(result.Tokens, "")
-				} else if seenFinal && model.Language != "Japanese" && !strings.ContainsAny(text[:1], " \t\n.,;:!?") {
-					text = " " + text
-				}
-				packet["tokenText"] = text
-				seenFinal = true
+				// The pinned server builds text from the original symbols. Leading
+				// whitespace distinguishes word boundaries from split words.
+				packet["tokenText"] = result.Text
 			}
 			if err := conn.SendJSON(packet); err != nil { results <- err; return }
 		}

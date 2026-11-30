@@ -113,6 +113,48 @@ async function main() {
       await page.getByRole("button", {name: "Reopen DIT.tafono"}).click();
       assert.ok(await page.locator("#full").isVisible());
       assert.deepEqual(errors, []);
+      checkpoint = "model-selector";
+      const settings = await context.newPage();
+      await settings.route("http://wails.localhost/**", async route => {
+        const {pathname} = new URL(route.request().url());
+        if (pathname === "/wails/runtime.js") {
+          await route.fulfill({contentType: "text/javascript", body: `
+            const catalog = [
+              {id: "it64", language: "Italian", label: "Community 64-L"},
+              {id: "en64", language: "English", label: "Community 64-L"},
+              {id: "enpro2", language: "English", label: "Pro 32-L · 002"}
+            ];
+            const state = {revision: 0, selected: "it64", active: "it64", pending: "", phase: "", installed: ["it64"], error: ""};
+            export const Events = {On() {}};
+            export const Call = {async ByName(name, id) {
+              switch (name.split(".").at(-1)) {
+                case "PanelState": return JSON.stringify({demo: false, device: "", commands: [], history: [], historyVersion: 0, palette: "blu"});
+                case "HasProKey": return false;
+                case "Catalog": return catalog;
+                case "State": return {...state};
+                case "Select": state.pending = id; state.phase = "downloading"; state.revision++; return;
+                case "Cancel": state.pending = ""; state.phase = ""; state.revision++; return;
+                default: throw Error(name);
+              }
+            }};
+          `});
+          return;
+        }
+        const file = files[pathname];
+        if (!file) return route.abort();
+        const [name, contentType] = file;
+        const body = await fs.readFile(path.join(__dirname, "..", "frontend", name), "utf8");
+        await route.fulfill({contentType, body});
+      });
+      await settings.goto("http://wails.localhost/?panel=settings");
+      await settings.getByRole("button", {name: "Active Community 64-L"}).waitFor();
+      await settings.getByRole("combobox", {name: "Recognition language"}).selectOption("English");
+      assert.equal(await settings.getByRole("button", {name: "Active Community 64-L"}).count(), 0);
+      await settings.getByRole("button", {name: "Download Pro 32-L · 002"}).click();
+      await settings.getByRole("button", {name: "Cancel Pro 32-L · 002"}).click();
+      await settings.getByRole("button", {name: "Download Pro 32-L · 002"}).waitFor();
+      await settings.close();
+
     } finally {
       await browser.close();
     }
