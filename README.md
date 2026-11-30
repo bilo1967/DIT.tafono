@@ -1,21 +1,27 @@
 # DIT.tafono
 
-Applicazione di dettatura per Windows. Il primo prototipo verifica la scorciatoia globale e l’inserimento di testo nell’applicazione che ha il focus. La fase successiva userà il riconoscimento Kroko nativo in Go e i comandi vocali di [LS.DIT](https://github.com/bilo1967/LS.DIT).
+Prototipo Windows per la dettatura. Si avvia come barra compatta, in primo piano e senza la cornice di Windows. Si può spostare trascinando la zona del misuratore. Il pulsante di espansione apre la vista completa con l’ultimo paragrafo, gli Appunti, l’editor dei comandi e le impostazioni. La barra del titolo della vista completa permette di trascinare la finestra.
 
-## Prova su Windows
+## Prova dell’interfaccia
 
-1. Scarica l’artefatto `DIT.tafono-windows-amd64` dall’ultima esecuzione riuscita del [workflow Windows](https://github.com/bilo1967/DIT.tafono/actions/workflows/windows.yml), estrai lo ZIP e avvia `DIT.tafono.exe`.
-2. Porta il cursore in Notepad o Word. Tieni premuto **Ctrl**, poi premi e tieni premuto **Win**. Durante la pressione il testo resta invariato.
-3. Rilascia entrambi i tasti, in qualsiasi ordine. Deve comparire una sola volta la frase «Prova DIT.tafono: perché l’accento è già qui.», con accenti e apostrofo.
-4. Ripeti in un campo di Chrome e in un messaggio di Outlook. Per verificare il controllo del focus, tieni premuta la combinazione, passa con il mouse a un’altra finestra e rilascia. L’inserimento deve essere annullato.
+Scarica l’artefatto `DIT.tafono-windows-amd64` dall’ultima esecuzione riuscita del [workflow Windows](https://github.com/bilo1967/DIT.tafono/actions/workflows/windows.yml), estrai lo ZIP e avvia `DIT.tafono.exe`.
 
-Il prototipo richiede **Ctrl prima di Win**, così il solo tasto Win passa a Windows. Se premi un terzo tasto durante la prova, l’inserimento viene annullato. Con il prototipo in esecuzione, le scorciatoie di Windows che iniziano con Ctrl e poi Win possono essere intercettate. Per uscire, torna alla console del prototipo e premi **Ctrl+C**.
+- Fai clic sul microfono per accenderlo o spegnerlo. Puoi anche tenere premuto **Ctrl**, poi premere **Win**. Il microfono si spegne quando rilasci uno dei due tasti, se non lo avevi già attivato con un clic.
+- Apri le **Impostazioni** per passare fra ocra, verde e blu. Disattiva **Simula dettatura e attività audio** per provare il misuratore con il microfono reale.
+- Gli Appunti contengono i segmenti della sessione corrente. Il pulsante accanto a ogni segmento lo copia negli Appunti di Windows.
+- Il testo, i comandi vocali e l’inserimento nell’applicazione attiva saranno collegati alla pipeline di [LS.DIT](https://github.com/bilo1967/LS.DIT) dopo la revisione dell’interfaccia.
 
 ## Compilazione
 
-Da PowerShell, con Go 1.25 o successivo:
+Da PowerShell, con Go 1.26 e WebView2:
 
 ```powershell
-go test ./...
-go build -trimpath -o DIT.tafono.exe .
+go test -mod=mod ./...
+go build -mod=mod -trimpath -ldflags "-H windowsgui" -o DIT.tafono.exe .
+```
+
+Per compilare la prima prova di inserimento Unicode in console:
+
+```powershell
+go build -mod=mod -trimpath -tags inputtest -o DIT.tafono-inputtest.exe .
 ```

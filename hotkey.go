@@ -16,12 +16,14 @@ type hotkey struct {
 
 type hotkeyEvent struct {
 	started  bool
+	released bool
 	finished bool
 	swallow  bool
 }
 
 func (h *hotkey) update(key uint32, down, allowStart bool) hotkeyEvent {
 	var event hotkeyEvent
+	wasHeld := h.captured != 0 && h.ctrl != 0 && h.win != 0
 	switch key {
 	case keyLeftCtrl, keyRightCtrl:
 		bit := uint8(1 << (key - keyLeftCtrl))
@@ -54,6 +56,7 @@ func (h *hotkey) update(key uint32, down, allowStart bool) hotkeyEvent {
 		}
 	}
 
+	event.released = wasHeld && (h.ctrl == 0 || h.win == 0)
 	// Keep swallowing captured Win keys until they have all been released,
 	// including when the user releases Ctrl first.
 	if h.captured != 0 && h.ctrl == 0 && h.win == 0 {

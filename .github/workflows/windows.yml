@@ -18,9 +18,11 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Test
-        run: go test ./...
+        run: go test -mod=mod ./...
       - name: Build
-        run: go build -trimpath -o DIT.tafono.exe .
+        run: go build -mod=mod -trimpath -ldflags "-H windowsgui" -o DIT.tafono.exe .
+      - name: Build original input test
+        run: go build -mod=mod -trimpath -tags inputtest -o DIT.tafono-inputtest.exe .
       - uses: actions/upload-artifact@v4
         with:
           name: DIT.tafono-windows-amd64

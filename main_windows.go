@@ -109,21 +109,41 @@ type input struct {
 	data mouseInput
 }
 
-func main() {
-	if err := run(); err != nil {
-		log.Fatal(err)
-	}
+// runInputTest is the original console test of Unicode input.
+func runInputTest() error {
+	requests := make(chan focusTarget, 1)
+	defer close(requests)
+	go func() {
+		for target := range requests {
+			if err := insertAtFocus(target); err != nil {
+				log.Print(err)
+				continue
+			}
+			log.Print("Frase di prova inviata.")
+		}
+	}()
+
+	fmt.Println("DIT.tafono — prova Ctrl+Win. Premi Ctrl e poi Win. Ctrl+C qui per uscire.")
+	var target focusTarget
+	return runHotkey(func(event hotkeyEvent) {
+		if event.started {
+			target = currentFocus()
+		}
+		if event.finished {
+			select {
+			case requests <- target:
+			default:
+			}
+		}
+	})
 }
 
-func run() error {
+// runHotkey keeps the Windows hook on a thread with its own message queue.
+func runHotkey(onEvent func(hotkeyEvent)) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
-	requests := make(chan focusTarget, 1)
-	defer close(requests)
 	var chord hotkey
-	var target focusTarget
-
 	callback := syscall.NewCallback(func(code int32, kind uintptr, key *keyboardEvent) uintptr {
 		if code == 0 && key.flags&llInjected == 0 {
 			switch kind {
@@ -134,14 +154,8 @@ func run() error {
 					allowStart = !keyPressed(keyAlt) && !keyPressed(keyShift)
 				}
 				event := chord.update(key.key, down, allowStart)
-				if event.started {
-					target = currentFocus()
-				}
-				if event.finished {
-					select {
-					case requests <- target:
-					default:
-					}
+				if event.started || event.released || event.finished {
+					onEvent(event)
 				}
 				if event.swallow {
 					return 1
@@ -161,17 +175,6 @@ func run() error {
 		return fmt.Errorf("SetWindowsHookExW: %w", err)
 	}
 	defer unhookWindowsHookEx.Call(hook)
-
-	go func() {
-		for target := range requests {
-			if err := insertAtFocus(target); err != nil {
-				log.Print(err)
-				continue
-			}
-			log.Print("Frase di prova inviata.")
-		}
-	}()
-	fmt.Println("DIT.tafono — prova Ctrl+Win. Premi Ctrl e poi Win. Ctrl+C qui per uscire.")
 
 	var msg message
 	for {
