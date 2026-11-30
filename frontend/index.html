@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="it" data-palette="ocra">
+<html lang="en" data-palette="ocra">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -22,50 +22,50 @@
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
   </svg>
 
-  <aside class="preview-tools" aria-label="Palette dell’anteprima" hidden>
+  <aside class="preview-tools" aria-label="Preview palette" hidden>
     <span>Palette</span><div class="palette" data-palettes></div>
   </aside>
 
   <main id="shell" class="shell">
-    <section id="compact" class="compact" aria-label="DIT.tafono, finestra compatta" hidden>
-      <button type="button" class="mic" data-mic aria-label="Attiva microfono" title="Attiva microfono" aria-pressed="false"><svg><use href="#i-mic"/></svg></button>
+    <section id="compact" class="compact" aria-label="DIT.tafono, compact window" hidden>
+      <button type="button" class="mic" data-mic aria-label="Start dictation" title="Start dictation" aria-pressed="false"><svg><use href="#i-mic"/></svg></button>
       <div class="compact-readout drag">
-        <span class="compact-status" data-status>Microfono spento</span>
+        <span class="compact-status" data-status>Microphone off</span>
         <div class="meter" data-meter aria-hidden="true"></div>
       </div>
       <div class="compact-actions">
-        <button type="button" class="icon" data-layout="full" aria-label="Espandi" title="Espandi"><svg><use href="#i-expand"/></svg></button>
-        <button type="button" class="icon close" data-quit aria-label="Chiudi DIT.tafono" title="Chiudi"><svg><use href="#i-close"/></svg></button>
+        <button type="button" class="icon" data-layout="full" aria-label="Expand" title="Expand"><svg><use href="#i-expand"/></svg></button>
+        <button type="button" class="icon close" data-quit aria-label="Close DIT.tafono" title="Close"><svg><use href="#i-close"/></svg></button>
       </div>
     </section>
 
-    <section id="full" class="full" aria-label="DIT.tafono, finestra estesa" hidden>
+    <section id="full" class="full" aria-label="DIT.tafono, expanded window" hidden>
       <header class="titlebar drag">
         <h1>DIT<span>.tafono</span></h1>
-        <nav aria-label="Controlli della finestra">
-          <button type="button" class="icon" data-panel="commands" aria-label="Comandi vocali" title="Comandi vocali"><svg><use href="#i-commands"/></svg></button>
-          <button type="button" class="icon" data-panel="settings" aria-label="Impostazioni" title="Impostazioni"><svg><use href="#i-settings"/></svg></button>
-          <button type="button" class="icon" data-layout="compact" aria-label="Riduci a barra" title="Riduci a barra"><svg><use href="#i-collapse"/></svg></button>
-          <button type="button" class="icon close" data-quit aria-label="Chiudi DIT.tafono" title="Chiudi"><svg><use href="#i-close"/></svg></button>
+        <nav aria-label="Window controls">
+          <button type="button" class="icon" data-panel="commands" aria-label="Voice Commands" title="Voice Commands"><svg><use href="#i-commands"/></svg></button>
+          <button type="button" class="icon" data-panel="settings" aria-label="Settings" title="Settings"><svg><use href="#i-settings"/></svg></button>
+          <button type="button" class="icon" data-layout="compact" aria-label="Collapse to bar" title="Collapse to bar"><svg><use href="#i-collapse"/></svg></button>
+          <button type="button" class="icon close" data-quit aria-label="Close DIT.tafono" title="Close"><svg><use href="#i-close"/></svg></button>
         </nav>
       </header>
 
       <section class="paper" aria-labelledby="paragraph-label">
         <div class="paper-inner">
-          <h2 id="paragraph-label">Ultimo paragrafo</h2>
+          <h2 id="paragraph-label">Latest paragraph</h2>
           <p id="paragraph" class="paragraph"><span id="final-text"></span><span class="partial" id="partial-text"></span><span id="cursor" class="cursor" aria-hidden="true" hidden></span></p>
         </div>
-        <span id="sample-mark" class="sample-mark">Testo di esempio</span>
+        <span id="sample-mark" class="sample-mark">Sample text</span>
       </section>
 
       <footer class="footer">
-        <button type="button" class="mic" data-mic aria-label="Attiva microfono" title="Attiva microfono" aria-pressed="false"><svg><use href="#i-mic"/></svg></button>
+        <button type="button" class="mic" data-mic aria-label="Start dictation" title="Start dictation" aria-pressed="false"><svg><use href="#i-mic"/></svg></button>
         <div class="readout">
-          <span data-status>Microfono spento</span>
+          <span data-status>Microphone off</span>
           <div class="meter" data-meter aria-hidden="true"></div>
         </div>
-        <button type="button" class="history-button" data-panel="history" aria-label="Apri pannello Appunti" title="Appunti">
-          <svg><use href="#i-history"/></svg><span>Appunti</span><span id="history-count" class="count">0</span>
+        <button type="button" class="history-button" data-panel="history" aria-label="Open Clipboard" title="Clipboard">
+          <svg><use href="#i-history"/></svg><span>Clipboard</span><span id="history-count" class="count">0</span>
         </button>
       </footer>
 
@@ -73,32 +73,47 @@
   </main>
 
   <dialog id="history" class="sheet" aria-labelledby="history-title">
-    <div class="sheet-header drag"><h2 id="history-title">Appunti</h2><button class="icon panel-close" type="button" data-dismiss aria-label="Chiudi pannello Appunti"><svg><use href="#i-close"/></svg></button></div>
+    <div class="sheet-header drag"><h2 id="history-title">Clipboard</h2><button class="icon panel-close" type="button" data-dismiss aria-label="Close Clipboard"><svg><use href="#i-close"/></svg></button></div>
     <ol id="segments" class="segments"></ol>
       <div class="sheet-actions history-actions">
-        <button type="button" class="secondary danger" id="clear-history">Svuota Appunti</button>
+        <button type="button" class="secondary danger" id="clear-history">Clear Clipboard History</button>
       </div>
   </dialog>
   <dialog id="commands" class="sheet" aria-labelledby="commands-title">
-    <div class="sheet-header drag"><h2 id="commands-title">Comandi vocali</h2><button class="icon panel-close" type="button" data-dismiss aria-label="Chiudi comandi vocali"><svg><use href="#i-close"/></svg></button></div>
+    <div class="sheet-header drag"><h2 id="commands-title">Voice Commands</h2><button class="icon panel-close" type="button" data-dismiss aria-label="Close Voice Commands"><svg><use href="#i-close"/></svg></button></div>
     <form id="command-form" class="sheet-content">
-      <div class="command-head"><span>Frase pronunciata</span><span>Inserisci</span></div>
+      <div class="command-head"><span>Spoken phrase</span><span>Replacement</span></div>
       <div id="command-rows" class="command-rows"></div>
-      <button type="button" id="add-command" class="secondary">Aggiungi comando</button>
-      <div class="sheet-actions"><button type="submit" class="primary">Salva</button></div>
+      <button type="button" id="add-command" class="secondary">Add command</button>
+      <div class="sheet-actions"><button type="submit" class="primary">Save</button></div>
     </form>
   </dialog>
   <dialog id="settings" class="sheet" aria-labelledby="settings-title">
-    <div class="sheet-header drag"><h2 id="settings-title">Impostazioni</h2><button class="icon panel-close" type="button" data-dismiss aria-label="Chiudi impostazioni"><svg><use href="#i-close"/></svg></button></div>
+    <div class="sheet-header drag"><h2 id="settings-title">Settings</h2><button class="icon panel-close" type="button" data-dismiss aria-label="Close Settings"><svg><use href="#i-close"/></svg></button></div>
     <div class="sheet-content">
       <div class="field"><span>Palette</span><div class="palette" data-palettes></div></div>
-      <label class="field">Microfono<select id="device"><option value="">Microfono predefinito</option></select></label>
-      <div class="field"><span>Scorciatoia</span><span class="keys"><kbd>Ctrl</kbd><b>+</b><kbd>Win</kbd></span></div>
-      <label class="check"><input type="checkbox" id="demo-audio" checked><span>Simula dettatura e attività audio</span></label>
+      <label class="field">Microphone<select id="device"><option value="">Default microphone</option></select></label>
+      <div class="field"><span>Shortcut</span><span class="keys"><kbd>Ctrl</kbd><b>+</b><kbd>Win</kbd></span></div>
+      <div id="kroko-settings" class="field" hidden>
+      <label class="field">Recognition model
+        <select id="kroko-model">
+          <option value="64">Kroko Italian Community 64-L</option>
+          <option value="128">Kroko Italian Community 128-L</option>
+          <option value="pro32">Kroko Italian Pro 32-L</option>
+        </select>
+      </label>
+      <form id="pro-license" class="field" hidden>
+        <label class="field">Kroko Pro key
+          <input id="pro-key" type="password" maxlength="64" autocomplete="off" required>
+        </label>
+        <button type="submit" class="secondary">Save key</button>
+      </form>
+    </div>
+    <label class="check" id="demo-setting"><input type="checkbox" id="demo-audio" checked><span>Simulate dictation and audio activity</span></label>
     </div>
   </dialog>
 
-  <button type="button" id="reopen" class="primary" hidden>Riapri DIT.tafono</button>
+  <button type="button" id="reopen" class="primary" hidden>Reopen DIT.tafono</button>
   <div id="notice" role="status" hidden></div>
 </body>
 </html>

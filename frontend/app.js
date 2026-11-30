@@ -4,11 +4,11 @@ const root = document.documentElement;
 const native = location.hostname === "wails.localhost";
 const requestedPanel = new URLSearchParams(location.search).get("panel");
 const externalPanel = native && ["settings", "commands", "history"].includes(requestedPanel) ? requestedPanel : null;
-const palettes = {ocra: "Ocra", verde: "Verde", blu: "Blu"};
+const palettes = {ocra: "Ochre", verde: "Green", blu: "Blue"};
 const phrases = [
-  ["Per il seminario di giovedì, prepariamo una scheda con i termini principali e ", "condividiamola con il gruppo prima della lezione."],
-  ["Ho riletto gli appunti della riunione. ", "Possiamo inviare il riepilogo entro domani mattina."],
-  ["Durante la prova, lasciamo qualche secondo tra una frase e l’altra. ", "Così sarà più facile rivedere la trascrizione."]
+  ["Let’s put the key terms for Thursday’s seminar on one page and ", "share it with the group before class."],
+  ["I went over the meeting notes. ", "We can send the summary by tomorrow morning."],
+  ["Let’s pause between sentences during the rehearsal. ", "That will make the transcript easier to review."]
 ];
 const initialCommands = [["punto fermo", "."], ["virgola", ","], ["a capo", "\\n"]];
 
@@ -36,16 +36,20 @@ let active = false;
 let audio = null;
 let generation = 0;
 let phraseIndex = 0;
-let lastText = phrases[0].join("");
-let demo = loadSetting("demo", true);
+let lastText = native ? "" : phrases[0].join("");
+let demo = !native && loadSetting("demo", true);
+let model = "64";
+let hasProKey = false;
+let dictation;
+let runEntries = [];
 let device = loadSetting("device", "");
 let commands = loadSetting("commands", initialCommands);
 let nextSegmentID = 4;
 let historyVersion = 0;
 let history = demo ? [
   {id: 3, text: lastText, time: "10:42"},
-  {id: 2, text: "Aggiungiamo gli esempi alla fine della scheda.", time: "10:39"},
-  {id: 1, text: "La riunione di preparazione è fissata per le nove.", time: "10:37"}
+  {id: 2, text: "Let’s put the examples at the end of the handout.", time: "10:39"},
+  {id: 1, text: "The preparation meeting starts at nine.", time: "10:37"}
 ] : [];
 let openPanel;
 let panelTrigger;
@@ -56,6 +60,46 @@ let phraseTimer;
 const bars = $$("[data-meter]").map(meter => Array.from({length: 24}, () => meter.appendChild(document.createElement("i"))));
 const deviceSelect = $("#device");
 const demoCheck = $("#demo-audio");
+const modelSelect = $("#kroko-model");
+const proKey = $("#pro-key");
+$("#demo-setting").hidden = native;
+$("#kroko-settings").hidden = !native;
+
+function updateModelControls() {
+  modelSelect.value = model;
+  $("#pro-license").hidden = model !== "pro32";
+  proKey.placeholder = hasProKey ? "A key is saved" : "Enter your key";
+}
+
+function showDictationText(partial = "") {
+  const space = lastText && partial && !/^[\s\p{P}]/u.test(partial) && !/\s$/u.test(lastText) ? " " : "";
+  showText(lastText || (partial ? "" : "Ready to dictate."), space + partial, Boolean(partial));
+}
+
+function receiveDictation(text) {
+  const paragraphs = text.split(/\n{2,}/);
+  lastText = paragraphs.at(-1);
+  showDictationText();
+  let changed = false;
+  paragraphs.forEach((paragraph, index) => {
+    const value = paragraph.trim();
+    if (!value) return;
+    if (runEntries[index] === undefined) {
+      const id = nextSegmentID++;
+      runEntries[index] = id;
+      history.unshift({id, text: value, time: timestamp()});
+      if (history.length > 50) history.pop();
+      changed = true;
+    } else {
+      const entry = history.find(item => item.id === runEntries[index]);
+      if (entry && entry.text !== value) {
+        entry.text = value;
+        changed = true;
+      }
+    }
+  });
+  if (changed) historyChanged();
+}
 
 function showNotice(message) {
   const box = $("#notice");
@@ -77,7 +121,7 @@ function applyPalette(choice) {
   if (!Object.hasOwn(palettes, choice)) choice = "ocra";
   root.dataset.palette = choice;
   $$("button[data-palette]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.palette === choice)));
-  saveSetting("palette", choice);
+  if (!native) saveSetting("palette", choice);
 }
 
 function displayLayout() {
@@ -98,7 +142,7 @@ async function changeLayout(next) {
   } catch {
     layout = previous;
     displayLayout();
-    showNotice("Impossibile cambiare formato della finestra.");
+    showNotice("Could not resize the window.");
   }
 }
 
@@ -116,17 +160,17 @@ function displayStatus(label) {
 }
 
 function updateMicControls() {
-  const label = active ? "Spegni microfono" : "Attiva microfono";
+  const label = active ? "Stop dictation" : "Start dictation";
   $$("[data-mic]").forEach(button => {
     button.setAttribute("aria-pressed", String(active));
     button.setAttribute("aria-label", label);
     button.title = label;
   });
-  displayStatus(active ? "In ascolto" : "Microfono spento");
+  displayStatus(active ? "Listening" : "Microphone off");
 }
 
 function timestamp() {
-  return new Intl.DateTimeFormat("it-IT", {hour: "2-digit", minute: "2-digit"}).format(new Date());
+  return new Intl.DateTimeFormat("en-GB", {hour: "2-digit", minute: "2-digit"}).format(new Date());
 }
 
 function renderHistory() {
@@ -136,7 +180,7 @@ function renderHistory() {
   $("#clear-history").disabled = history.length === 0;
   if (!history.length) {
     const li = document.createElement("li");
-    li.textContent = "Nessun segmento acquisito.";
+    li.textContent = "No captured segments.";
     li.className = "empty";
     list.append(li);
     return;
@@ -154,8 +198,8 @@ function renderHistory() {
     const copy = document.createElement("button");
     copy.type = "button";
     copy.className = "icon";
-    copy.title = "Copia segmento";
-    copy.setAttribute("aria-label", "Copia segmento delle " + segment.time);
+    copy.title = "Copy segment";
+    copy.setAttribute("aria-label", "Copy segment at " + segment.time);
     copy.innerHTML = '<svg aria-hidden="true"><use href="#i-copy"/></svg>';
     copy.onclick = async () => {
       try {
@@ -163,16 +207,16 @@ function renderHistory() {
         else await navigator.clipboard.writeText(segment.text);
         copy.querySelector("use").setAttribute("href", "#i-check");
         setTimeout(() => copy.querySelector("use").setAttribute("href", "#i-copy"), 1300);
-        showNotice("Segmento copiato");
+        showNotice("Segment copied");
       } catch {
-        showNotice("Impossibile copiare il segmento.");
+        showNotice("Could not copy the segment.");
       }
     };
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "icon danger";
-    remove.title = "Elimina segmento";
-    remove.setAttribute("aria-label", "Elimina segmento delle " + segment.time);
+    remove.title = "Delete segment";
+    remove.setAttribute("aria-label", "Delete segment at " + segment.time);
     remove.innerHTML = '<svg aria-hidden="true"><use href="#i-trash"/></svg>';
     remove.onclick = async () => {
       const index = history.findIndex(entry => entry.id === segment.id);
@@ -216,7 +260,7 @@ async function loadDevices() {
   const devices = await navigator.mediaDevices.enumerateDevices();
   deviceSelect.length = 1;
   for (const input of devices.filter(input => input.kind === "audioinput" && input.deviceId && input.deviceId !== "default")) {
-    deviceSelect.add(new Option(input.label || "Microfono " + deviceSelect.length, input.deviceId));
+    deviceSelect.add(new Option(input.label || "Microphone " + deviceSelect.length, input.deviceId));
   }
   deviceSelect.value = [...deviceSelect.options].some(option => option.value === device) ? device : "";
 }
@@ -260,8 +304,8 @@ async function beginMicrophone(id) {
     held = false;
     latched = false;
     syncMic();
-    displayStatus("Microfono non disponibile");
-    showNotice("Impossibile accedere al microfono.");
+    displayStatus("Microphone unavailable");
+    showNotice("Could not access the microphone.");
   }
 }
 
@@ -269,6 +313,24 @@ let completeDemo;
 function syncMic() {
   const next = held || latched;
   if (next === active) return;
+  if (native) {
+    if (next && (!dictation || dictation.busy)) {
+      held = latched = false;
+      showNotice(dictation ? "Please wait for the current dictation to finish." : "Kroko is unavailable.");
+      return;
+    }
+    active = next;
+    updateMicControls();
+    if (active) {
+      runEntries = [];
+      lastText = "";
+      showDictationText();
+      dictation.start(deviceSelect.value);
+    } else {
+      dictation.stop();
+    }
+    return;
+  }
   active = next;
   const id = ++generation;
   updateMicControls();
@@ -287,16 +349,16 @@ function syncMic() {
     audio.context.close().catch(() => {});
     audio = null;
   }
-  showText(demo ? lastText : "In attesa di dettatura.");
+  showText(demo ? lastText : "Ready to dictate.");
 }
 
 function addCommandRow(phrase = "", output = "") {
   const row = document.createElement("div");
   row.className = "command-row";
-  row.innerHTML = '<input aria-label="Frase pronunciata" required><input aria-label="Testo da inserire" required><button type="button" class="icon" aria-label="Rimuovi comando" title="Rimuovi comando"><svg><use href="#i-close"/></svg></button>';
+  row.innerHTML = '<input aria-label="Spoken phrase" required><input aria-label="Replacement" required><button type="button" class="icon" aria-label="Remove command" title="Remove command"><svg><use href="#i-close"/></svg></button>';
   const [spoken, replacement] = row.querySelectorAll("input");
   spoken.value = phrase;
-  replacement.value = output;
+  replacement.value = native ? output.replaceAll("\\", "\\\\").replaceAll("\n", "\\n").replaceAll("\t", "\\t") : output;
   row.querySelector("button").onclick = () => row.remove();
   $("#command-rows").append(row);
   return spoken;
@@ -319,7 +381,11 @@ function applyPanelChange(action, value) {
       break;
     case "commands":
       commands = value;
-      saveSetting("commands", commands);
+      if (!native) saveSetting("commands", commands);
+      break;
+    case "model":
+      model = value;
+      updateModelControls();
       break;
     case "delete":
     case "clear":
@@ -333,13 +399,13 @@ function applyPanelChange(action, value) {
       demoCheck.checked = demo;
       saveSetting("demo", demo);
       $("#sample-mark").hidden = !demo;
-      showText(demo ? lastText : "In attesa di dettatura.");
+      showText(demo ? lastText : "Ready to dictate.");
       break;
     case "device": {
       device = value;
-      saveSetting("device", device);
+      if (!native) saveSetting("device", device);
       deviceSelect.value = value;
-      if (active && !demo) {
+      if (active && !demo && !native) {
         const previousLatch = latched;
         const previousHold = held;
         latched = held = false;
@@ -356,10 +422,17 @@ function applyPanelChange(action, value) {
 async function submitPanelChange(action, value) {
   if (externalPanel) {
     try {
+      if (action === "palette" || action === "device") {
+        await runtime.Call.ByName("main.ConfigService.SavePreference", action, value);
+      } else if (action === "model") {
+        await runtime.Call.ByName("main.ConfigService.SetKrokoModel", value);
+      } else if (action === "commands") {
+        const items = value.map(([t, r]) => ({t, r}));
+        await runtime.Call.ByName("main.VoiceCommandsService.Save", items);
+      }
       await runtime.Call.ByName("main.WindowService.PanelChange", JSON.stringify({action, value}));
     } catch (error) {
-      console.error(error);
-      showNotice("Impossibile salvare la modifica.");
+      showNotice(String(error.message || error));
       return false;
     }
   }
@@ -372,7 +445,10 @@ function preparePanel(dialog) {
     $("#command-rows").replaceChildren();
     commands.forEach(([phrase, output]) => addCommandRow(phrase, output));
   }
-  if (dialog.id === "settings") loadDevices().catch(() => {});
+  if (dialog.id === "settings") {
+    loadDevices().catch(() => {});
+    updateModelControls();
+  }
   dialog.append($("#notice"));
 }
 
@@ -385,7 +461,7 @@ function resetPanelTrigger(restoreFocus = true) {
 
 function closePanel(restoreFocus = true) {
   if (externalPanel) {
-    void runtime.Call.ByName("main.WindowService.ClosePanel").catch(() => showNotice("Impossibile chiudere la finestra."));
+    void runtime.Call.ByName("main.WindowService.ClosePanel").catch(() => showNotice("Could not close the window."));
     return;
   }
   if (!openPanel) return;
@@ -402,12 +478,12 @@ async function showPanel(trigger) {
   const name = trigger.dataset.panel;
   if (native) {
     try {
-      const state = JSON.stringify({palette: root.dataset.palette, demo, device, commands, history, historyVersion});
+      const state = JSON.stringify({palette: root.dataset.palette, demo, device, commands, history, historyVersion, model});
       await runtime.Call.ByName("main.WindowService.OpenPanel", name, state);
     } catch (error) {
       console.error(error);
       resetPanelTrigger();
-      showNotice("Impossibile aprire la finestra.");
+      showNotice("Could not open the window.");
     }
     return;
   }
@@ -447,7 +523,7 @@ $$("[data-dismiss]").forEach(button => button.onclick = () => closePanel());
 $$("[data-quit]").forEach(button => button.onclick = async () => {
   if (runtime) {
     try { await runtime.Call.ByName("main.WindowService.Quit"); }
-    catch { showNotice("Impossibile chiudere la finestra."); }
+    catch { showNotice("Could not close the window."); }
     return;
   }
   held = false;
@@ -466,6 +542,10 @@ $("#add-command").onclick = () => addCommandRow().focus();
 $("#command-form").onsubmit = async event => {
   event.preventDefault();
   const rows = $$(".command-row").map(row => [...row.querySelectorAll("input")].map(input => input.value));
+  if (native) {
+    const escapes = {n: "\n", t: "\t", "\\": "\\"};
+    rows.forEach(row => { row[1] = row[1].replace(/\\([nt\\])/g, (_, key) => escapes[key]); });
+  }
   if (await submitPanelChange("commands", rows)) closePanel();
 };
 $("#clear-history").onclick = async () => {
@@ -476,6 +556,21 @@ demoCheck.onchange = async () => {
 };
 deviceSelect.onchange = async () => {
   if (!await submitPanelChange("device", deviceSelect.value)) deviceSelect.value = device;
+};
+modelSelect.onchange = async () => {
+  if (!await submitPanelChange("model", modelSelect.value)) updateModelControls();
+};
+$("#pro-license").onsubmit = async event => {
+  event.preventDefault();
+  try {
+    await runtime.Call.ByName("main.ConfigService.SaveProKey", proKey.value);
+    proKey.value = "";
+    hasProKey = true;
+    updateModelControls();
+    showNotice("Kroko Pro key saved.");
+  } catch (error) {
+    showNotice(String(error.message || error));
+  }
 };
 document.addEventListener("keydown", event => {
   if (event.key === "Escape" && (openPanel || externalPanel)) {
@@ -499,7 +594,10 @@ if (externalPanel) {
   try {
     runtime = await import("/wails/runtime.js");
     const state = JSON.parse(await runtime.Call.ByName("main.WindowService.PanelState"));
-    ({demo, device, commands, history, historyVersion} = state);
+    ({demo, device, commands, history, historyVersion, model} = state);
+    if (externalPanel === "settings") {
+      hasProKey = await runtime.Call.ByName("main.ConfigService.HasProKey").catch(() => false);
+    }
     applyPalette(state.palette);
     demoCheck.checked = demo;
     renderHistory();
@@ -517,7 +615,7 @@ if (externalPanel) {
   } catch (error) {
     console.error(error);
     dialog.show();
-    showNotice("Impossibile caricare i dati della finestra.");
+    showNotice("Could not load the dialog.");
   }
 } else {
   applyPalette(loadSetting("palette", "ocra"));
@@ -525,17 +623,47 @@ if (externalPanel) {
   renderHistory();
   demoCheck.checked = demo;
   $("#sample-mark").hidden = !demo;
-  showText(demo ? lastText : "In attesa di dettatura.");
+  showText(demo ? lastText : "Ready to dictate.");
   loadDevices().catch(() => {});
   if (native) {
     try {
       runtime = await import("/wails/runtime.js");
+      const {createDictation} = await import("./dictation.js");
+      dictation = createDictation({
+        openStream: () => runtime.Stream("kroko-audio"),
+        getCommands: () => commands.map(([t, r]) => ({t, r})),
+        onStatus: displayStatus,
+        onFinal: receiveDictation,
+        onPartial: showDictationText,
+        onLevel: pulse,
+        onEnd: error => {
+          held = latched = active = false;
+          updateMicControls();
+          if (error) {
+            displayStatus(error);
+            showNotice(error);
+          }
+        }
+      });
+      const config = await Promise.allSettled([
+        runtime.Call.ByName("main.ConfigService.LoadPreferences"),
+        runtime.Call.ByName("main.ConfigService.LoadKroko"),
+        runtime.Call.ByName("main.VoiceCommandsService.Load")
+      ]);
+      if (config[0].status === "fulfilled") {
+        applyPalette(config[0].value.palette);
+        device = config[0].value.microphone;
+        await loadDevices().catch(() => {});
+      }
+      if (config[1].status === "fulfilled") model = config[1].value.model;
+      if (config[2].status === "fulfilled") commands = config[2].value.map(({t, r}) => [t, r]);
+      if (config.some(result => result.status === "rejected")) showNotice("Some portable settings could not be loaded.");
       runtime.Events.On("taf:hotkey", event => setHeld(event.data === true));
-      runtime.Events.On("taf:hotkey-error", () => showNotice("Scorciatoia globale non disponibile."));
+      runtime.Events.On("taf:hotkey-error", () => showNotice("Global shortcut is unavailable."));
       runtime.Events.On("taf:panel-change", event => {
         const {action, value} = JSON.parse(event.data);
         if (action === "device" && ![...deviceSelect.options].some(option => option.value === value)) {
-          deviceSelect.add(new Option("Microfono selezionato", value));
+          deviceSelect.add(new Option("Selected microphone", value));
         }
         applyPanelChange(action, value);
       });
@@ -543,7 +671,7 @@ if (externalPanel) {
       await runtime.Call.ByName("main.WindowService.SetCompact", true);
     } catch (error) {
       console.error(error);
-      showNotice("Controlli della finestra non disponibili.");
+      showNotice("Window controls are unavailable.");
     }
   }
 }

@@ -95,7 +95,7 @@ svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColo
   color: var(--accent);
   font-weight: 700;
 }
-.paragraph { font-size: 19px; line-height: 1.48; letter-spacing: -.013em; margin: 0; overflow-wrap: anywhere; }
+.paragraph { white-space: pre-wrap; font-size: 19px; line-height: 1.48; letter-spacing: -.013em; margin: 0; overflow-wrap: anywhere; }
 .partial { color: var(--soft); }
 .cursor { display: inline-block; vertical-align: -.13em; margin-left: .14em; width: 2px; height: 1em; background: var(--accent); animation: blink 1.2s steps(2) infinite; }
 @keyframes blink { 65% { opacity: .15; } }
@@ -199,7 +199,7 @@ svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColo
 .sheet .icon:hover { background: var(--line); }
 .sheet-content { padding: 15px 19px; display: grid; gap: 15px; }
 .field { display: grid; gap: 4px; font-weight: 650; font-size: 13px; }
-.field select, .command-rows input {
+.field select, .field input, .command-rows input {
   color: var(--ink);
   min-height: 34px;
   width: 100%;
@@ -236,7 +236,7 @@ kbd { border: 1px solid var(--line); border-radius: 5px; padding: 2px 6px; }
 .segments li:last-child { border-bottom: 0; }
 .segments li.empty { display: block; color: var(--soft); }
 .segments .danger, .history-actions .danger { color: #983d35; }
-.history-actions { padding: 10px 19px; border-top: 1px solid var(--line); }
+.history-actions { position: sticky; bottom: 0; padding: 10px 19px; border-top: 1px solid var(--line); background: var(--sheet); }
 .history-actions button:disabled { opacity: .5; cursor: default; }
 .segments p { margin: 2px 0; overflow-wrap: anywhere; }
 .segments time { color: var(--quiet); font-size: 11px; }

@@ -1,27 +1,35 @@
 # DIT.tafono
 
-Prototipo Windows per la dettatura. Si avvia come barra compatta, in primo piano e senza la cornice di Windows. Si può spostare trascinando la zona del misuratore. Il pulsante di espansione apre la vista completa con l’ultimo paragrafo, gli Appunti, l’editor dei comandi e le impostazioni. La barra del titolo della vista completa permette di trascinare la finestra.
+Portable Windows x64 dictation using the local Kroko pipeline from LS.DIT.
+The interface is in English. Speech recognition and the default voice commands are Italian.
 
-## Prova dell’interfaccia
+## Use
 
-Scarica l’artefatto `DIT.tafono-windows-amd64` dall’ultima esecuzione riuscita del [workflow Windows](https://github.com/bilo1967/DIT.tafono/actions/workflows/windows.yml), estrai lo ZIP e avvia `DIT.tafono.exe`.
+1. Download `DIT.tafono-windows-amd64` from the last successful [Windows workflow](https://github.com/bilo1967/DIT.tafono/actions/workflows/windows.yml), then extract the entire archive into a writable folder.
+2. Run `DIT.tafono.exe`. Click the microphone to start or stop, or press and hold **Ctrl**, then **Win**. Releasing either key ends a push-to-talk session.
+3. Expand the window to see the latest paragraph. Open **Clipboard** to copy, delete or clear captured entries. Each dictation or explicit paragraph becomes a separate entry.
+4. Choose the microphone and the recognition model under **Settings**. Community 64-L is the default. Choose Pro 32-L and save a Kroko Pro key to use the local Pro server.
 
-- Fai clic sul microfono per accenderlo o spegnerlo. Puoi anche tenere premuto **Ctrl**, poi premere **Win**. Il microfono si spegne quando rilasci uno dei due tasti, se non lo avevi già attivato con un clic.
-- Apri le **Impostazioni** per passare fra ocra, verde e blu. Disattiva **Simula dettatura e attività audio** per provare il misuratore con il microfono reale.
-- Impostazioni, Comandi vocali e Appunti si aprono in finestre modali. Negli Appunti puoi copiare o eliminare singoli segmenti e svuotare l’intera cronologia della sessione.
-- Il testo, i comandi vocali e l’inserimento nell’applicazione attiva saranno collegati alla pipeline di [LS.DIT](https://github.com/bilo1967/LS.DIT) dopo la revisione dell’interfaccia.
+The selected model downloads when first used and is cached in `models/`.
+The initial download can take some time. The microphone and local model show their progress on the bar.
 
-## Compilazione
+| Path | Contents |
+| --- | --- |
+| `config/` | Portable preferences, voice commands, Kroko settings and optional Pro key |
+| `models/` | Models downloaded on demand |
+| `*.dll` beside the executable | Sherpa/ONNX Runtime for Community models |
+| `kroko-pro/` | Loopback-only Kroko Pro server and its matching DLLs |
+| `licenses/` | Model attribution |
 
-Da PowerShell, con Go 1.26 e WebView2:
+The Community and Pro runtimes ship with separate ONNX Runtime builds. Keep each set of DLLs next to the executable that loads it. The application uses the Windows WebView2 Runtime.
+
+## Build
+
+Use Go 1.26 and a Windows x64 C compiler. The [Windows workflow](https://github.com/bilo1967/DIT.tafono/actions/workflows/windows.yml) stages the Sherpa DLLs, generates the icon resources from `winres/` and verifies the checksum of the bundled Pro runtime.
 
 ```powershell
-go test -mod=mod ./...
-go build -mod=mod -trimpath -ldflags "-H windowsgui" -o DIT.tafono.exe .
-```
-
-Per compilare la prima prova di inserimento Unicode in console:
-
-```powershell
-go build -mod=mod -trimpath -tags inputtest -o DIT.tafono-inputtest.exe .
+go mod download
+go install github.com/tc-hib/go-winres@v0.3.3
+& "$(go env GOPATH)\bin\go-winres.exe" make --arch amd64
+go build -mod=mod -tags production -trimpath -ldflags="-s -w -H=windowsgui" -o DIT.tafono.exe .
 ```

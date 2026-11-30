@@ -15,11 +15,11 @@ func (s *WindowService) OpenPanel(name, state string) error {
 	var height int
 	switch name {
 	case "settings":
-		title, height = "Impostazioni", 390
+		title, height = "Settings", 390
 	case "commands":
-		title, height = "Comandi vocali", 460
+		title, height = "Voice Commands", 460
 	case "history":
-		title, height = "Appunti", 480
+		title, height = "Clipboard", 480
 	default:
 		return fmt.Errorf("unknown panel: %s", name)
 	}

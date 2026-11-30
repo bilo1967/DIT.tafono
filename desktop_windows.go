@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -46,16 +47,33 @@ type WindowService struct {
 }
 
 func main() {
+ if err := ensurePortableConfig(); err != nil {
+  log.Fatal("Portable configuration: ", err)
+ }
+
 	assets, err := fs.Sub(frontend, "frontend")
+	if err != nil {
+		log.Fatal(err)
+	}
+	prefs, err := configPath("preferences.json")
 	if err != nil {
 		log.Fatal(err)
 	}
 	app := application.New(application.Options{
 		Name: "DIT.tafono",
+		Windows: application.WindowsOptions{
+			WebviewUserDataPath: filepath.Join(filepath.Dir(prefs), "webview2"),
+			AdditionalBrowserArgs: []string{"--autoplay-policy=no-user-gesture-required"},
+		},
+		Services: []application.Service{
+			application.NewService(&ConfigService{}),
+			application.NewService(&VoiceCommandsService{}),
+		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
 	})
+	registerKrokoStream(app)
 	service := &WindowService{app: app}
 	app.RegisterService(application.NewService(service))
 	service.window = app.Window.NewWithOptions(application.WebviewWindowOptions{

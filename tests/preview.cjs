@@ -56,61 +56,61 @@ async function main() {
       });
       await page.goto("http://127.0.0.1:" + server.address().port);
       checkpoint = "palettes";
-      for (const [label, palette] of [["Ocra", "ocra"], ["Verde", "verde"], ["Blu", "blu"]]) {
+      for (const [label, palette] of [["Ochre", "ocra"], ["Green", "verde"], ["Blue", "blu"]]) {
         await page.locator(".preview-tools").getByRole("button", {name: label}).click();
         assert.equal(await page.locator("html").getAttribute("data-palette"), palette);
       }
       checkpoint = "demo";
-      await page.getByRole("button", {name: "Attiva microfono"}).click();
+      await page.getByRole("button", {name: "Start dictation"}).click();
       await page.waitForFunction(() => document.querySelector("#partial-text").textContent.length > 0);
       assert.ok(await page.locator("#full .meter .on").count());
-      await page.getByRole("button", {name: "Spegni microfono"}).click();
+      await page.getByRole("button", {name: "Stop dictation"}).click();
       assert.equal(await page.locator("#history-count").innerText(), "4");
       checkpoint = "clipboard";
-      await page.getByRole("button", {name: "Apri pannello Appunti"}).click();
+      await page.getByRole("button", {name: "Open Clipboard"}).click();
       const expected = await page.locator("#segments li p").first().innerText();
       await page.locator("#segments button").first().click();
       await page.waitForFunction(async text => (await navigator.clipboard.readText()) === text, expected);
       await page.keyboard.press("Escape");
 
       checkpoint = "commands";
-      await page.getByRole("button", {name: "Comandi vocali"}).click();
-      await page.getByRole("button", {name: "Aggiungi comando"}).click();
-      await page.getByRole("textbox", {name: "Frase pronunciata"}).last().fill("punto interrogativo");
-      await page.getByRole("textbox", {name: "Testo da inserire"}).last().fill("?");
-      await page.getByRole("button", {name: "Salva"}).click();
-      await page.getByRole("button", {name: "Comandi vocali"}).click();
-      assert.equal(await page.getByRole("textbox", {name: "Frase pronunciata"}).last().inputValue(), "punto interrogativo");
+      await page.getByRole("button", {name: "Voice Commands"}).click();
+      await page.getByRole("button", {name: "Add command"}).click();
+      await page.getByRole("textbox", {name: "Spoken phrase"}).last().fill("punto interrogativo");
+      await page.getByRole("textbox", {name: "Replacement"}).last().fill("?");
+      await page.getByRole("button", {name: "Save"}).click();
+      await page.getByRole("button", {name: "Voice Commands"}).click();
+      assert.equal(await page.getByRole("textbox", {name: "Spoken phrase"}).last().inputValue(), "punto interrogativo");
       await page.keyboard.press("Escape");
 
       checkpoint = "microphone";
-      await page.getByRole("button", {name: "Impostazioni"}).click();
-      await page.getByRole("checkbox", {name: "Simula dettatura e attività audio"}).uncheck();
-      await page.getByRole("button", {name: "Chiudi impostazioni"}).click();
-      await page.getByRole("button", {name: "Attiva microfono"}).click();
+      await page.getByRole("button", {name: "Settings"}).click();
+      await page.getByRole("checkbox", {name: "Simulate dictation and audio activity"}).uncheck();
+      await page.getByRole("button", {name: "Close Settings"}).click();
+      await page.getByRole("button", {name: "Start dictation"}).click();
       checkpoint = "meter";
       await page.waitForSelector("#full .meter .on");
-      await page.getByRole("button", {name: "Spegni microfono"}).click();
+      await page.getByRole("button", {name: "Stop dictation"}).click();
       assert.equal(await page.locator("#history-count").innerText(), "4");
       assert.equal(await page.locator("html").getAttribute("data-test-microphone-stopped"), "true");
 
       checkpoint = "history-removal";
-      await page.getByRole("button", {name: "Apri pannello Appunti"}).click();
+      await page.getByRole("button", {name: "Open Clipboard"}).click();
       assert.equal(await page.locator("#history").evaluate(dialog => dialog.matches(":modal")), true);
-      await page.getByRole("button", {name: "Elimina segmento delle", exact: false}).first().click();
+      await page.getByRole("button", {name: "Delete segment at", exact: false}).first().click();
       assert.equal(await page.locator("#history-count").innerText(), "3");
-      await page.getByRole("button", {name: "Svuota Appunti"}).click();
+      await page.getByRole("button", {name: "Clear Clipboard History"}).click();
       assert.equal(await page.locator("#history-count").innerText(), "0");
-      assert.ok(await page.getByText("Nessun segmento acquisito.").isVisible());
-      assert.ok(await page.getByRole("button", {name: "Svuota Appunti"}).isDisabled());
+      assert.ok(await page.getByText("No captured segments.").isVisible());
+      assert.ok(await page.getByRole("button", {name: "Clear Clipboard History"}).isDisabled());
       assert.equal(await page.evaluate(() => navigator.clipboard.readText()), expected);
       await page.keyboard.press("Escape");
       checkpoint = "layout";
-      await page.getByRole("button", {name: "Riduci a barra"}).click();
+      await page.getByRole("button", {name: "Collapse to bar"}).click();
       assert.ok(await page.locator("#compact").isVisible());
-      await page.getByRole("button", {name: "Espandi"}).click();
-      await page.getByRole("button", {name: "Chiudi DIT.tafono"}).click();
-      await page.getByRole("button", {name: "Riapri DIT.tafono"}).click();
+      await page.getByRole("button", {name: "Expand"}).click();
+      await page.getByRole("button", {name: "Close DIT.tafono"}).click();
+      await page.getByRole("button", {name: "Reopen DIT.tafono"}).click();
       assert.ok(await page.locator("#full").isVisible());
       assert.deepEqual(errors, []);
     } finally {

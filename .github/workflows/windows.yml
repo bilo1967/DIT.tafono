@@ -17,22 +17,60 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: Resolve Go dependencies
+        run: go mod tidy
+      - name: Stage native Sherpa DLLs
+        run: |
+          $modulePath = go list -mod=mod -m -f '{{.Dir}}' github.com/k2-fsa/sherpa-onnx-go-windows
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $dllDir = Join-Path $modulePath 'lib/x86_64-pc-windows-gnu'
+          Copy-Item (Join-Path $dllDir '*.dll') .
+          if (!(Test-Path 'sherpa-onnx-c-api.dll') -or !(Test-Path 'onnxruntime.dll')) { throw 'Sherpa DLLs missing' }
       - name: Test
         run: go test -mod=mod ./...
-      - name: Build
-        run: go build -mod=mod -trimpath -ldflags "-H windowsgui" -o DIT.tafono.exe .
+      - name: Generate Windows icon resources
+        run: |
+          go install github.com/tc-hib/go-winres@v0.3.3
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$(go env GOPATH)/bin/go-winres.exe" make --arch amd64
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path 'rsrc_windows_amd64.syso')) { throw 'Windows icon resource not generated' }
+      - name: Build Windows desktop
+        run: go build -mod=mod -tags production -trimpath -ldflags="-s -w -H=windowsgui" -o dist/DIT.tafono.exe .
       - name: Build original input test
         run: go build -mod=mod -trimpath -tags inputtest -o DIT.tafono-inputtest.exe .
+      - name: Stage portable package
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = 'Kroko-Pro-Windows-runtime-1.12.9-loopback.tar.gz'
+          $base = 'https://github.com/bilo1967/LS.DIT/releases/download/kroko-pro-runtime-1.12.9-windows-x64-loopback'
+          Invoke-WebRequest -Uri "$base/$archive" -OutFile $archive
+          $expected = '0ecf19549f9781b76216f2f8abe74d52999e0ab7fec0bf230c2df5fa3a9ce4db'
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) {
+            throw 'Kroko Pro runtime checksum mismatch'
+          }
+          New-Item -ItemType Directory -Force dist/kroko-pro, dist/config, dist/models | Out-Null
+          tar -xzf $archive -C dist/kroko-pro
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($file in 'kroko-onnx-online-websocket-server.exe', 'libssl-3-x64.dll', 'libcrypto-3-x64.dll') {
+            if (!(Test-Path (Join-Path dist/kroko-pro $file))) { throw "Missing Kroko Pro runtime file: $file" }
+          }
+          Copy-Item *.dll dist/
+          Copy-Item licenses dist/ -Recurse
+          Copy-Item README.md dist/README.txt
+          'DIT.tafono initializes portable configuration here on first launch.' | Set-Content dist/config/README.txt
+          'Kroko models are downloaded here on first use.' | Set-Content dist/models/README.txt
       - uses: actions/upload-artifact@v4
         with:
           name: DIT.tafono-windows-amd64
-          path: DIT.tafono.exe
+          path: dist/
           if-no-files-found: error
 
   preview:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Test Kroko text and audio lifecycle
+        run: node --test tests/*.test.mjs
       - name: Install Playwright
         run: npm install --no-save --no-package-lock --ignore-scripts playwright@1.58.2
       - name: Test preview in Edge
