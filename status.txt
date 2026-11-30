@@ -1,0 +1,72 @@
+DIT.tafono — stato del ramo main
+Data: 1 dicembre 2026
+
+Scopo
+DIT.tafono è un'app di dettatura locale per Windows x64, basata sulla
+pipeline Kroko e sui comandi vocali di LS.DIT. La GUI Wails 3 è in
+inglese. La barra compatta resta in primo piano e si può espandere per
+vedere l'ultimo paragrafo. Settings, Voice Commands e Clipboard si aprono
+in finestre modali. Le palette sono Ochre, Green e Blue. L'icona Windows
+è il fumetto crema con forma d'onda su fondo ocra.
+
+Dettatura
+Il clic sul microfono avvia e termina la dettatura. Ctrl seguito da Win
+attiva il push-to-talk, che termina al rilascio di uno dei due tasti.
+La vista estesa mostra l'ultimo paragrafo e i risultati parziali.
+Clipboard consente di copiare o eliminare singoli elementi e svuotare la
+cronologia della sessione. L'inserimento automatico nelle altre
+applicazioni è disponibile solo nella prova separata con il tag inputtest.
+I comandi vocali predefiniti sono in italiano e sono modificabili.
+La ricomposizione dei segmenti conserva gli spazi nativi di Kroko.
+
+Kroko e modelli
+Community e Pro usano lo stesso server WebSocket locale in kroko-pro/,
+in ascolto soltanto su 127.0.0.1. Ogni dettatura apre una connessione
+separata. Il modello attivo rimane caricato nello stesso processo tra le
+sessioni. Il cambio di modello lascia terminare la dettatura in corso
+prima di sostituire il server. L’attivazione avviene quando il nuovo server risponde.
+
+Alla prima apertura viene scaricato Italian Community 64-L. Ai lanci
+successivi si carica il modello dell'ultima selezione completata.
+Settings filtra per lingua. Download scarica e attiva, Use attiva dalla
+cache e Cancel annulla la preparazione in corso. Il progresso compare
+nella barra di stato. I Pro richiedono una chiave, i Community no.
+
+Catalogo attuale: IT, EN, ES, DE, FR, PT, JP, BG, PL e SV. Sono presenti 12
+Pro e 13 Community. Per JP, BG e PL nel catalogo corrente ci sono solo
+Pro. Per SV il Community disponibile è 64-L. Le versioni Pro 001 e 002
+sono voci distinte dove sono disponibili.
+Fonti: https://docs.kroko.ai/languages/
+       https://huggingface.co/Banafo/Kroko-ASR/tree/main
+
+Pacchetto portable
+Estrarre tutto in una cartella scrivibile e avviare DIT.tafono.exe.
+config/ contiene preferenze, comandi vocali, impostazioni Kroko,
+l'eventuale chiave Pro e i dati locali di WebView2.
+models/ contiene i modelli .data, scaricati su richiesta. Gli archivi
+Community vengono verificati tramite SHA-256 prima di entrare in cache.
+Le build precedenti estraevano i Community: questa versione scarica
+nuovamente l'archivio originale una sola volta. Può riusare l'archivio
+Italian Pro già scaricato. kroko-pro/ contiene il server e le sue DLL.
+Il pacchetto non contiene modelli né chiavi. Serve il runtime WebView2.
+
+Dove guardare
+- model_service.go: catalogo, stato, cancellazione e scelta del server.
+- kroko_models.go: catalogo, download e cache degli archivi.
+- kroko_runtime.go: processo residente e protocollo audio WebSocket.
+- frontend/dictation.js, kroko-worklet.js e kroko-assembler.js: audio,
+  fine sessione e ricomposizione del testo.
+- .github/workflows/windows.yml: test, risorse winres e pacchetto x64.
+- README.md: istruzioni di compilazione e di avvio.
+
+Verifiche
+La build Windows x64, i test Go e i test dell'interfaccia in Edge sono
+passati. I test coprono anche la cancellazione del download e la
+transizione Download → Cancel. La build Pro del server ha caricato
+Italian Community 64-L senza chiave e completato due sessioni
+WebSocket sullo stesso processo. Il test usa un segnale di prova,
+senza verificare la trascrizione di una voce reale. Resta da provare
+l'uso col microfono su un desktop Windows e un modello Pro con chiave.
+
+Ultimo pacchetto verificato al momento della scrittura:
+https://github.com/bilo1967/DIT.tafono/actions/runs/46536647193/artifacts/15434127860
