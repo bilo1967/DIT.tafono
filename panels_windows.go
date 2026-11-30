@@ -15,7 +15,7 @@ func (s *WindowService) OpenPanel(name, state string) error {
 	var height int
 	switch name {
 	case "settings":
-		title, height = "Settings", 390
+		title, height = "Settings", 545
 	case "commands":
 		title, height = "Voice Commands", 460
 	case "history":

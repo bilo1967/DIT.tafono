@@ -51,13 +51,6 @@ func (*ConfigService) SavePreference(field, value string) error {
  return saveJSON("preferences.json",prefs)
 }
 
-func (s *ConfigService) SetKrokoModel(model string) error {
- cfg,err:=loadKrokoConfig()
- if err!=nil{return err}
- cfg.Model=model
- return s.SaveKroko(cfg)
-}
-
 func portableConfigPath(executableDir, file string) (string, error) {
  switch file {
  case "preferences.json", "voice-commands.json", "kroko.json":

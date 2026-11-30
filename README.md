@@ -8,24 +8,22 @@ The interface is in English. Speech recognition and the default voice commands a
 1. Download `DIT.tafono-windows-amd64` from the last successful [Windows workflow](https://github.com/bilo1967/DIT.tafono/actions/workflows/windows.yml), then extract the entire archive into a writable folder.
 2. Run `DIT.tafono.exe`. Click the microphone to start or stop, or press and hold **Ctrl**, then **Win**. Releasing either key ends a push-to-talk session.
 3. Expand the window to see the latest paragraph. Open **Clipboard** to copy, delete or clear captured entries. Each dictation or explicit paragraph becomes a separate entry.
-4. Choose the microphone and the recognition model under **Settings**. Community 64-L is the default. Choose Pro 32-L and save a Kroko Pro key to use the local Pro server.
+4. Under **Settings**, choose a language and click **Download** next to a model to download and activate it. Use **Cancel** to stop preparation or **Use** to activate an already cached model. Pro models require a Kroko Pro key, which can be entered in Settings.
 
-The selected model downloads when first used and is cached in `models/`.
-The initial download can take some time. The microphone and local model show their progress on the bar.
+On a fresh installation DIT.tafono downloads Italian Community 64-L on startup. On later launches it loads the last active model from the local cache. The same loopback Kroko server runs both model families, and the active model stays loaded between dictations.
 
 | Path | Contents |
 | --- | --- |
 | `config/` | Portable preferences, voice commands, Kroko settings and optional Pro key |
-| `models/` | Models downloaded on demand |
-| `*.dll` beside the executable | Sherpa/ONNX Runtime for Community models |
-| `kroko-pro/` | Loopback-only Kroko Pro server and its matching DLLs |
+| `models/` | Original model archives downloaded on demand |
+| `kroko-pro/` | Shared loopback Kroko server and its runtime DLLs |
 | `licenses/` | Model attribution |
 
-The Community and Pro runtimes ship with separate ONNX Runtime builds. Keep each set of DLLs next to the executable that loads it. The application uses the Windows WebView2 Runtime.
+Earlier Community builds cached extracted files. This version downloads the original archive once for the shared server. It can reuse the Italian Pro archive from earlier versions. Windows WebView2 Runtime is required.
 
 ## Build
 
-Use Go 1.26 and a Windows x64 C compiler. The [Windows workflow](https://github.com/bilo1967/DIT.tafono/actions/workflows/windows.yml) stages the Sherpa DLLs, generates the icon resources from `winres/` and verifies the checksum of the bundled Pro runtime.
+Use Go 1.26 on Windows x64. The [Windows workflow](https://github.com/bilo1967/DIT.tafono/actions/workflows/windows.yml) generates the icon resources from `winres/` and verifies the checksum of the bundled Pro runtime.
 
 ```powershell
 go mod download

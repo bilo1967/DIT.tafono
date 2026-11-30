@@ -1,0 +1,259 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+// ModelState is shared by the toolbar and the separate Settings webview.
+type ModelState struct {
+	Revision uint64 `json:"revision"`
+	Selected string `json:"selected"`
+	Active string `json:"active"`
+	Pending string `json:"pending"`
+	Phase string `json:"phase"`
+	Bytes int64 `json:"bytes"`
+	Total int64 `json:"total"`
+	Error string `json:"error"`
+	Installed []string `json:"installed"`
+}
+
+type ModelService struct {
+	app *application.App
+	base string
+	mu sync.Mutex
+	state ModelState
+	current *krokoProcess
+	cancel context.CancelFunc
+	changed chan struct{}
+	gate chan struct{}
+	prepareDone chan struct{}
+	started bool
+	closing bool
+}
+
+func newModelService(app *application.App, base string) *ModelService {
+	service := &ModelService{app: app, base: base, changed: make(chan struct{}), gate: make(chan struct{}, 1)}
+	service.state.Selected = defaultKrokoModel
+	service.state.Installed = []string{}
+	for _, model := range krokoCatalog {
+		if model.cached(base) { service.state.Installed = append(service.state.Installed, model.ID) }
+	}
+	if cfg, err := loadKrokoConfig(); err == nil {
+		service.state.Selected = cfg.Model
+	}
+	return service
+}
+
+func (s *ModelService) Catalog() []krokoModel { return krokoCatalog }
+
+func (s *ModelService) State() ModelState {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.snapshot()
+}
+
+func (s *ModelService) snapshot() ModelState {
+	state := s.state
+	state.Installed = append([]string{}, state.Installed...)
+	return state
+}
+
+func (s *ModelService) publish() {
+	s.state.Revision++
+	close(s.changed)
+	s.changed = make(chan struct{})
+	s.app.Event.Emit("taf:models", s.snapshot())
+}
+
+func (s *ModelService) Startup() ModelState {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.started && !s.closing {
+		s.started = true
+		model, _ := krokoModelForID(s.state.Selected)
+		s.start(model)
+	}
+	return s.snapshot()
+}
+
+func (s *ModelService) Select(id string) error {
+	model, err := krokoModelForID(id)
+	if err != nil { return err }
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case s.closing:
+		return errors.New("the application is closing")
+	case s.state.Pending != "":
+		return errors.New("another model is being prepared")
+	case s.state.Active == model.ID:
+		return nil
+	default:
+		s.start(model)
+		return nil
+	}
+}
+
+// A download or preparation never replaces the selected model until it can
+// accept sessions. A failed or cancelled switch leaves the current model warm.
+func (s *ModelService) start(model krokoModel) {
+	ctx, cancel := context.WithCancel(context.Background())
+	s.cancel = cancel
+	s.state.Pending, s.state.Phase, s.state.Error = model.ID, "loading", ""
+	s.state.Bytes, s.state.Total = 0, 0
+	if !model.cached(s.base) { s.state.Phase = "downloading" }
+	s.publish()
+	done := make(chan struct{})
+	s.prepareDone = done
+	go func() {
+		defer close(done)
+		s.prepare(ctx, model)
+	}()
+}
+
+func (s *ModelService) Cancel(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state.Pending == id && s.cancel != nil {
+		s.state.Phase = "cancelling"
+		s.cancel()
+		s.publish()
+	}
+}
+
+func (s *ModelService) prepare(ctx context.Context, model krokoModel) {
+	process, err := s.load(ctx, model)
+	defer func() {
+		if process != nil { process.close() }
+	}()
+	if err == nil {
+		// Let an ongoing dictation finish on the previous model before switching.
+		select {
+		case s.gate <- struct{}{}:
+			defer func() { <-s.gate }()
+		case <-ctx.Done():
+			err = ctx.Err()
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closing { return }
+	if ctx.Err() != nil { err = ctx.Err() }
+	if err == nil {
+		cfg, configErr := loadKrokoConfig()
+		if configErr == nil {
+			cfg.Model = model.ID
+			configErr = (&ConfigService{}).SaveKroko(cfg)
+		}
+		err = configErr
+	}
+	if err == nil {
+		old := s.current
+		s.current, s.state.Active, s.state.Selected = process, model.ID, model.ID
+		go s.watch(process)
+		process = nil
+		if old != nil { old.close() }
+	}
+	s.cancel()
+	s.cancel = nil
+	s.state.Pending, s.state.Phase = "", ""
+	if err != nil && !errors.Is(err, context.Canceled) { s.state.Error = err.Error() }
+	s.publish()
+}
+
+func (s *ModelService) load(ctx context.Context, model krokoModel) (*krokoProcess, error) {
+	if !model.cached(s.base) {
+		client := &http.Client{Timeout: 20*time.Minute}
+		err := downloadKrokoModel(ctx, client, model.url(), model.path(s.base), model, func(bytes, total int64) {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if ctx.Err() != nil || s.closing { return }
+			s.state.Bytes, s.state.Total = bytes, total
+			s.publish()
+		})
+		if err != nil { return nil, fmt.Errorf("%s %s: %w", model.Language, model.Label, err) }
+	}
+	s.mu.Lock()
+	if !s.closing {
+		found := false
+		for _, id := range s.state.Installed { found = found || id == model.ID }
+		if !found { s.state.Installed = append(s.state.Installed, model.ID) }
+		if ctx.Err() == nil { s.state.Phase = "loading" }
+		s.publish()
+	}
+	s.mu.Unlock()
+	cfg, err := loadKrokoConfig()
+	if err != nil { return nil, err }
+	return startKrokoProcess(ctx, s.base, model, cfg)
+}
+
+func (s *ModelService) watch(process *krokoProcess) {
+	<-process.done
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.closing && s.current == process {
+		s.current, s.state.Active = nil, ""
+		s.state.Error = "The local Kroko server stopped. Select a model in Settings to restart it."
+		s.publish()
+	}
+}
+
+func (s *ModelService) close() {
+	s.mu.Lock()
+	s.closing = true
+	if s.cancel != nil { s.cancel() }
+	current, pending := s.current, s.prepareDone
+	s.mu.Unlock()
+	if current != nil { current.close() }
+	if pending != nil { <-pending }
+}
+
+func (s *ModelService) audio(conn *application.StreamConn) {
+	defer conn.Close()
+	if err := s.streamAudio(conn); err != nil {
+		_ = conn.SendJSON(map[string]string{"type":"error", "message":err.Error()})
+	}
+}
+
+func (s *ModelService) streamAudio(conn *application.StreamConn) error {
+	ctx := conn.Context()
+	for {
+		s.mu.Lock()
+		hasCurrent := s.current != nil
+		pending, message, changed := s.state.Pending, s.state.Error, s.changed
+		s.mu.Unlock()
+		if hasCurrent {
+			select {
+			case s.gate <- struct{}{}:
+				s.mu.Lock()
+				process, id := s.current, s.state.Active
+				s.mu.Unlock()
+				if process != nil {
+					defer func() { <-s.gate }()
+					model, _ := krokoModelForID(id)
+					return runKrokoAudio(conn, process, model)
+				}
+				<-s.gate
+				continue
+			case <-ctx.Done():
+				return nil
+			}
+		}
+		if pending == "" {
+			if message == "" { message = "Select a model in Settings." }
+			return errors.New(message)
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return nil
+		}
+	}
+}

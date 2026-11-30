@@ -38,7 +38,11 @@ let generation = 0;
 let phraseIndex = 0;
 let lastText = native ? "" : phrases[0].join("");
 let demo = !native && loadSetting("demo", true);
-let model = "64";
+let modelCatalog = [];
+let modelState = {revision: -1, selected: "", active: "", pending: "", installed: []};
+let modelStatus = "";
+let micStatus = "Microphone off";
+let renderedModels = "";
 let hasProKey = false;
 let dictation;
 let runEntries = [];
@@ -60,15 +64,94 @@ let phraseTimer;
 const bars = $$("[data-meter]").map(meter => Array.from({length: 24}, () => meter.appendChild(document.createElement("i"))));
 const deviceSelect = $("#device");
 const demoCheck = $("#demo-audio");
-const modelSelect = $("#kroko-model");
+const modelLanguage = $("#kroko-language");
 const proKey = $("#pro-key");
 $("#demo-setting").hidden = native;
 $("#kroko-settings").hidden = !native;
 
+function modelName(entry) {
+  return entry?.language || "";
+}
+
+async function modelAction(entry) {
+  try {
+    const action = modelState.pending === entry.id ? "Cancel" : "Select";
+    await runtime.Call.ByName("main.ModelService." + action, entry.id);
+    updateModelState(await runtime.Call.ByName("main.ModelService.State"));
+  } catch (error) {
+    showNotice(String(error.message || error));
+  }
+}
+
 function updateModelControls() {
-  modelSelect.value = model;
-  $("#pro-license").hidden = model !== "pro32";
   proKey.placeholder = hasProKey ? "A key is saved" : "Enter your key";
+  const list = $("#kroko-models");
+  const language = modelLanguage.value;
+  const signature = JSON.stringify([language, modelState.active, modelState.pending, modelState.phase, modelState.installed]);
+  if (signature === renderedModels) return;
+  renderedModels = signature;
+  const focused = document.activeElement?.dataset.model;
+  list.replaceChildren();
+  for (const entry of modelCatalog.filter(item => item.language === language)) {
+    const row = document.createElement("li");
+    const title = document.createElement("span");
+    title.textContent = entry.label;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "secondary";
+    button.dataset.model = entry.id;
+    const pending = entry.id === modelState.pending;
+    const installed = modelState.installed.includes(entry.id);
+    const active = entry.id === modelState.active;
+    button.textContent = pending ? (modelState.phase === "cancelling" ? "Cancelling…" : "Cancel") :
+      active ? "Active" : installed ? "Use" : "Download";
+    button.disabled = active || Boolean(modelState.pending && !pending) || (pending && modelState.phase === "cancelling");
+    button.setAttribute("aria-label", button.textContent + " " + entry.label);
+    button.onclick = () => modelAction(entry);
+    row.append(title, button);
+    list.append(row);
+    if (focused === entry.id && !button.disabled) button.focus();
+  }
+}
+
+function updateModelState(state) {
+  if (state.revision < modelState.revision) return;
+  modelState = state;
+  const pending = modelCatalog.find(entry => entry.id === state.pending);
+  if (!modelLanguage.value && modelCatalog.length) {
+    const current = modelCatalog.find(entry => entry.id === state.selected);
+    modelLanguage.value = modelName(current) || modelCatalog[0].language;
+  }
+  const name = pending ? pending.language + " " + pending.label : "";
+  const mb = n => Math.round(n / 1048576);
+  modelStatus = "";
+  if (state.phase === "downloading") {
+    const amount = state.bytes > 0 ? " · " + mb(state.bytes) + (state.total > 0 ? "/" + mb(state.total) : "") + " MB" : "";
+    modelStatus = "Downloading " + name + amount;
+  } else if (state.phase === "loading") {
+    modelStatus = "Loading " + name + "…";
+  } else if (state.phase === "cancelling") {
+    modelStatus = "Cancelling download…";
+  } else if (state.error) {
+    modelStatus = state.active ? "" : state.error;
+    if (!externalPanel) showNotice(state.error);
+  }
+  const error = $("#kroko-error");
+  error.textContent = state.error;
+  error.hidden = !state.error;
+  renderStatus();
+  updateModelControls();
+}
+
+async function connectModels(startup = false) {
+  runtime.Events.On("taf:models", event => updateModelState(event.data));
+  modelCatalog = await runtime.Call.ByName("main.ModelService.Catalog");
+  for (const language of new Set(modelCatalog.map(entry => entry.language))) {
+    modelLanguage.add(new Option(language, language));
+  }
+  modelLanguage.value = "";
+  const action = startup ? "Startup" : "State";
+  updateModelState(await runtime.Call.ByName("main.ModelService." + action));
 }
 
 function showDictationText(partial = "") {
@@ -155,8 +238,16 @@ function pulse(level, elapsed) {
   }));
 }
 
+function renderStatus() {
+  $$("[data-status]").forEach(element => {
+    element.textContent = modelStatus || micStatus;
+    element.title = element.textContent;
+  });
+}
+
 function displayStatus(label) {
-  $$("[data-status]").forEach(element => { element.textContent = label; });
+  micStatus = label;
+  renderStatus();
 }
 
 function updateMicControls() {
@@ -383,10 +474,6 @@ function applyPanelChange(action, value) {
       commands = value;
       if (!native) saveSetting("commands", commands);
       break;
-    case "model":
-      model = value;
-      updateModelControls();
-      break;
     case "delete":
     case "clear":
       history = action === "clear" ? [] : history.filter(segment => segment.id !== value);
@@ -424,8 +511,6 @@ async function submitPanelChange(action, value) {
     try {
       if (action === "palette" || action === "device") {
         await runtime.Call.ByName("main.ConfigService.SavePreference", action, value);
-      } else if (action === "model") {
-        await runtime.Call.ByName("main.ConfigService.SetKrokoModel", value);
       } else if (action === "commands") {
         const items = value.map(([t, r]) => ({t, r}));
         await runtime.Call.ByName("main.VoiceCommandsService.Save", items);
@@ -478,7 +563,7 @@ async function showPanel(trigger) {
   const name = trigger.dataset.panel;
   if (native) {
     try {
-      const state = JSON.stringify({palette: root.dataset.palette, demo, device, commands, history, historyVersion, model});
+      const state = JSON.stringify({palette: root.dataset.palette, demo, device, commands, history, historyVersion});
       await runtime.Call.ByName("main.WindowService.OpenPanel", name, state);
     } catch (error) {
       console.error(error);
@@ -557,10 +642,8 @@ demoCheck.onchange = async () => {
 deviceSelect.onchange = async () => {
   if (!await submitPanelChange("device", deviceSelect.value)) deviceSelect.value = device;
 };
-modelSelect.onchange = async () => {
-  if (!await submitPanelChange("model", modelSelect.value)) updateModelControls();
-};
-$("#pro-license").onsubmit = async event => {
+modelLanguage.onchange = updateModelControls;
+$("#pro-key-form").onsubmit = async event => {
   event.preventDefault();
   try {
     await runtime.Call.ByName("main.ConfigService.SaveProKey", proKey.value);
@@ -594,9 +677,10 @@ if (externalPanel) {
   try {
     runtime = await import("/wails/runtime.js");
     const state = JSON.parse(await runtime.Call.ByName("main.WindowService.PanelState"));
-    ({demo, device, commands, history, historyVersion, model} = state);
+    ({demo, device, commands, history, historyVersion} = state);
     if (externalPanel === "settings") {
       hasProKey = await runtime.Call.ByName("main.ConfigService.HasProKey").catch(() => false);
+      await connectModels();
     }
     applyPalette(state.palette);
     demoCheck.checked = demo;
@@ -647,7 +731,6 @@ if (externalPanel) {
       });
       const config = await Promise.allSettled([
         runtime.Call.ByName("main.ConfigService.LoadPreferences"),
-        runtime.Call.ByName("main.ConfigService.LoadKroko"),
         runtime.Call.ByName("main.VoiceCommandsService.Load")
       ]);
       if (config[0].status === "fulfilled") {
@@ -655,8 +738,7 @@ if (externalPanel) {
         device = config[0].value.microphone;
         await loadDevices().catch(() => {});
       }
-      if (config[1].status === "fulfilled") model = config[1].value.model;
-      if (config[2].status === "fulfilled") commands = config[2].value.map(({t, r}) => [t, r]);
+      if (config[1].status === "fulfilled") commands = config[1].value.map(({t, r}) => [t, r]);
       if (config.some(result => result.status === "rejected")) showNotice("Some portable settings could not be loaded.");
       runtime.Events.On("taf:hotkey", event => setHeld(event.data === true));
       runtime.Events.On("taf:hotkey-error", () => showNotice("Global shortcut is unavailable."));
@@ -668,6 +750,7 @@ if (externalPanel) {
         applyPanelChange(action, value);
       });
       runtime.Events.On("taf:panel-closed", () => resetPanelTrigger());
+      await connectModels(true);
       await runtime.Call.ByName("main.WindowService.SetCompact", true);
     } catch (error) {
       console.error(error);

@@ -289,3 +289,24 @@ html[data-layout="compact"] .browser .shell { width: min(328px, calc(100vw - 24p
 @media (prefers-reduced-motion: reduce) {
   .cursor, .meter > i { animation: none; transition: none; }
 }
+
+.model-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.model-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.model-list button { min-width: 90px; }
+.model-list button:disabled { opacity: .6; cursor: default; }
+.model-error { margin: 4px 0; color: #983d35; }
+#pro-license summary { cursor: pointer; }
+#pro-key-form { margin-top: 6px; }

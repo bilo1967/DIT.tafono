@@ -1,7 +1,7 @@
-Kroko ASR Italian Community 64-L and 128-L Streaming models
+Kroko ASR Community Streaming models
 Copyright Banafo / Kroko (https://kroko.ai/)
 Source: https://huggingface.co/Banafo/Kroko-ASR
 The publisher identifies the Community models as CC-BY-SA.
-DIT.tafono downloads the official containers on demand and extracts their
-unmodified encoder, decoder, joiner and token files for local use.
+DIT.tafono downloads the official containers on demand and passes them unmodified
+to the local Kroko server.
 Sherpa-ONNX inference engine: Apache-2.0 (https://github.com/k2-fsa/sherpa-onnx).

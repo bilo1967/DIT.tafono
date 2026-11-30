@@ -95,21 +95,22 @@
       <label class="field">Microphone<select id="device"><option value="">Default microphone</option></select></label>
       <div class="field"><span>Shortcut</span><span class="keys"><kbd>Ctrl</kbd><b>+</b><kbd>Win</kbd></span></div>
       <div id="kroko-settings" class="field" hidden>
-      <label class="field">Recognition model
-        <select id="kroko-model">
-          <option value="64">Kroko Italian Community 64-L</option>
-          <option value="128">Kroko Italian Community 128-L</option>
-          <option value="pro32">Kroko Italian Pro 32-L</option>
-        </select>
-      </label>
-      <form id="pro-license" class="field" hidden>
-        <label class="field">Kroko Pro key
-          <input id="pro-key" type="password" maxlength="64" autocomplete="off" required>
+        <label class="field">Recognition language
+          <select id="kroko-language"></select>
         </label>
-        <button type="submit" class="secondary">Save key</button>
-      </form>
-    </div>
-    <label class="check" id="demo-setting"><input type="checkbox" id="demo-audio" checked><span>Simulate dictation and audio activity</span></label>
+        <ul id="kroko-models" class="model-list" aria-label="Available models"></ul>
+        <p id="kroko-error" class="model-error" role="status" hidden></p>
+        <details id="pro-license">
+          <summary>Kroko Pro key</summary>
+          <form id="pro-key-form" class="field">
+            <label class="field">License key
+              <input id="pro-key" type="password" maxlength="64" autocomplete="off" required>
+            </label>
+            <button type="submit" class="secondary">Save key</button>
+          </form>
+        </details>
+      </div>
+      <label class="check" id="demo-setting"><input type="checkbox" id="demo-audio" checked><span>Simulate dictation and audio activity</span></label>
     </div>
   </dialog>
 

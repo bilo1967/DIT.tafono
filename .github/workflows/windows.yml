@@ -19,13 +19,6 @@ jobs:
           cache: false
       - name: Resolve Go dependencies
         run: go mod tidy
-      - name: Stage native Sherpa DLLs
-        run: |
-          $modulePath = go list -mod=mod -m -f '{{.Dir}}' github.com/k2-fsa/sherpa-onnx-go-windows
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $dllDir = Join-Path $modulePath 'lib/x86_64-pc-windows-gnu'
-          Copy-Item (Join-Path $dllDir '*.dll') .
-          if (!(Test-Path 'sherpa-onnx-c-api.dll') -or !(Test-Path 'onnxruntime.dll')) { throw 'Sherpa DLLs missing' }
       - name: Test
         run: go test -mod=mod ./...
       - name: Generate Windows icon resources
@@ -54,7 +47,6 @@ jobs:
           foreach ($file in 'kroko-onnx-online-websocket-server.exe', 'libssl-3-x64.dll', 'libcrypto-3-x64.dll') {
             if (!(Test-Path (Join-Path dist/kroko-pro $file))) { throw "Missing Kroko Pro runtime file: $file" }
           }
-          Copy-Item *.dll dist/
           Copy-Item licenses dist/ -Recurse
           Copy-Item README.md dist/README.txt
           'DIT.tafono initializes portable configuration here on first launch.' | Set-Content dist/config/README.txt
@@ -64,6 +56,12 @@ jobs:
           name: DIT.tafono-windows-amd64
           path: dist/
           if-no-files-found: error
+
+      - name: Smoke test Community on the resident Kroko server
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[kroko smoke]')
+        run: |
+          $env:DIT_TAFONO_KROKO_SMOKE = (Resolve-Path dist).Path
+          go test -mod=mod -timeout 5m -v -run '^TestCommunityOnResidentKrokoServer$' .
 
   preview:
     runs-on: windows-latest

@@ -73,7 +73,10 @@ func main() {
 			Handler: application.AssetFileServerFS(assets),
 		},
 	})
-	registerKrokoStream(app)
+	models := newModelService(app, filepath.Dir(filepath.Dir(prefs)))
+	app.RegisterService(application.NewService(models))
+	app.HandleStream("kroko-audio", models.audio)
+	app.OnShutdown(models.close)
 	service := &WindowService{app: app}
 	app.RegisterService(application.NewService(service))
 	service.window = app.Window.NewWithOptions(application.WebviewWindowOptions{

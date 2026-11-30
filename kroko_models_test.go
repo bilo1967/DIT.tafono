@@ -1,66 +1,67 @@
 package main
 
 import (
- "bytes"
- "encoding/binary"
- "os"
- "path/filepath"
- "testing"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
 )
 
-func writeTestKrokoContainer(t *testing.T, path string, free bool) {
- t.Helper()
- var content bytes.Buffer
- header:=[]byte(`{"free":true}`)
- if !free {header=[]byte(`{"free":false}`)}
- if err:=binary.Write(&content,binary.LittleEndian,uint32(len(header)));err!=nil{t.Fatal(err)}
- content.Write(header)
- for _,part:=range krokoModelParts {
-  payload:=[]byte(part)
-  if err:=binary.Write(&content,binary.LittleEndian,uint32(len(payload)));err!=nil{t.Fatal(err)}
-  content.Write(payload)
- }
- if err:=os.WriteFile(path,content.Bytes(),0600);err!=nil{t.Fatal(err)}
+func TestKrokoCatalog(t *testing.T) {
+	for id, expected := range map[string]string{
+		"64": defaultKrokoModel,
+		"128": "Kroko-IT-Community-128-L-Streaming-001.data",
+		"pro32": "Kroko-IT-Pro-32-L-Streaming-001.data",
+	} {
+		model, err := krokoModelForID(id)
+		if err != nil || model.ID != expected { t.Fatalf("%s: got %q, %v", id, model.ID, err) }
+	}
+	if len(krokoCatalog) != 25 { t.Fatalf("unexpected model count: %d", len(krokoCatalog)) }
+	if _, err := krokoModelForID("Kroko-JP-Community-64-L-Streaming-001.data"); err == nil {
+		t.Fatal("listed an unpublished model")
+	}
 }
 
-func TestKrokoCommunityModelSelection(t *testing.T) {
- for _,id:=range []string{"64","128"} {
-  model,err:=krokoModelForID(id)
-  if err!=nil || model.ID!=id || len(model.SHA256)!=64 {t.Fatalf("model %q: %#v %v",id,model,err)}
- }
- if _,err:=krokoModelForID("pro");err==nil {t.Fatal("invalid model accepted")}
- if model,_:=krokoModelForID("");model.ID!="64" {t.Fatalf("unexpected default %q",model.ID)}
-}
+func TestKrokoDownloadAndCancel(t *testing.T) {
+	base := t.TempDir()
+	model, _ := krokoModelForID("64")
+	var data bytes.Buffer
+	header := []byte(`{"free":true}`)
+	if err := binary.Write(&data, binary.LittleEndian, uint32(len(header))); err != nil { t.Fatal(err) }
+	data.Write(header)
+	data.WriteString("model payload")
+	model.checksum = fmt.Sprintf("%x", sha256.Sum256(data.Bytes()))
+	path := model.path(base)
+	downloaded := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(data.Bytes())
+	}))
+	defer downloaded.Close()
+	if err := downloadKrokoModel(context.Background(), downloaded.Client(), downloaded.URL, path, model, func(int64,int64){}); err != nil {
+		t.Fatal(err)
+	}
+	if !model.cached(base) { t.Fatal("a completed model was not cached") }
 
-func TestKrokoCommunityContainer(t *testing.T) {
- root:=t.TempDir()
- archive:=filepath.Join(root,"test.data")
- dest:=filepath.Join(root,"parts")
- if err:=os.Mkdir(dest,0700);err!=nil{t.Fatal(err)}
- writeTestKrokoContainer(t,archive,true)
- if err:=unpackKrokoCommunity(archive,dest);err!=nil{t.Fatal(err)}
- for _,part:=range krokoModelParts {
-  content,err:=os.ReadFile(filepath.Join(dest,part))
-  if err!=nil || string(content)!=part {t.Fatalf("invalid extracted %s: %q %v",part,content,err)}
- }
-}
-
-func TestKrokoRejectsLicensedContainer(t *testing.T) {
- root:=t.TempDir()
- archive:=filepath.Join(root,"pro.data")
- writeTestKrokoContainer(t,archive,false)
- if err:=unpackKrokoCommunity(archive,root);err==nil {t.Fatal("licensed model should be rejected")}
-}
-
-func TestKrokoCacheNeedsAllPartsAndMarker(t *testing.T) {
- root:=t.TempDir()
- model,_:=krokoModelForID("64")
- if krokoCacheValid(root,model) {t.Fatal("empty cache accepted")}
- if err:=os.WriteFile(filepath.Join(root,".sha256"),[]byte(model.SHA256),0600);err!=nil{t.Fatal(err)}
- for _,part:=range krokoModelParts {
-  if err:=os.WriteFile(filepath.Join(root,part),[]byte("test"),0600);err!=nil{t.Fatal(err)}
- }
- if !krokoCacheValid(root,model) {t.Fatal("valid cache rejected")}
- if err:=os.Remove(filepath.Join(root,"decoder.onnx"));err!=nil{t.Fatal(err)}
- if krokoCacheValid(root,model) {t.Fatal("incomplete cache accepted")}
+	cancelPath := filepath.Join(base, "cancel.data")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	started := make(chan struct{})
+	waiting := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("partial"))
+		w.(http.Flusher).Flush()
+		close(started)
+		<-r.Context().Done()
+	}))
+	defer waiting.Close()
+	go func() { <-started; cancel() }()
+	if err := downloadKrokoModel(ctx, waiting.Client(), waiting.URL, cancelPath, model, func(int64,int64){}); err == nil {
+		t.Fatal("cancelled download succeeded")
+	}
+	if _, err := os.Stat(cancelPath); !os.IsNotExist(err) { t.Fatalf("partial model published: %v", err) }
 }
