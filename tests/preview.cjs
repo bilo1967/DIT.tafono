@@ -1,0 +1,86 @@
+const assert = require("node:assert/strict");
+const http = require("node:http");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { chromium } = require("playwright");
+
+const files = {
+  "/": ["index.html", "text/html"],
+  "/app.js": ["app.js", "text/javascript"],
+  "/style.css": ["style.css", "text/css"]
+};
+
+async function main() {
+  const server = http.createServer(async (request, response) => {
+    const file = files[request.url];
+    if (!file) return response.writeHead(404).end();
+    const [name, type] = file;
+    try {
+      const content = await fs.readFile(path.join(__dirname, "..", "frontend", name));
+      response.writeHead(200, {"Content-Type": type}).end(content);
+    } catch (error) {
+      response.writeHead(500).end(error.message);
+    }
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const browser = await chromium.launch({
+      channel: "msedge",
+      args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"]
+    });
+    try {
+      const context = await browser.newContext({permissions: ["clipboard-read", "clipboard-write", "microphone"]});
+      const page = await context.newPage();
+      const errors = [];
+      page.on("pageerror", error => errors.push(error.message));
+      await page.goto("http://127.0.0.1:" + server.address().port);
+      for (const [label, palette] of [["Ocra", "ocra"], ["Verde", "verde"], ["Blu", "blu"]]) {
+        await page.locator(".preview-tools").getByRole("button", {name: label}).click();
+        assert.equal(await page.locator("html").getAttribute("data-palette"), palette);
+      }
+      await page.getByRole("button", {name: "Attiva microfono"}).click();
+      await page.waitForFunction(() => document.querySelector("#partial-text").textContent.length > 0);
+      assert.ok(await page.locator("#full .meter .on").count());
+      await page.getByRole("button", {name: "Spegni microfono"}).click();
+      assert.equal(await page.locator("#history-count").innerText(), "4");
+      await page.getByRole("button", {name: "Apri pannello Appunti"}).click();
+      const expected = await page.locator("#segments li p").first().innerText();
+      await page.locator("#segments button").first().click();
+      await page.waitForFunction(async text => (await navigator.clipboard.readText()) === text, expected);
+      await page.keyboard.press("Escape");
+
+      await page.getByRole("button", {name: "Comandi vocali"}).click();
+      await page.getByRole("button", {name: "Aggiungi comando"}).click();
+      await page.getByRole("textbox", {name: "Frase pronunciata"}).last().fill("punto interrogativo");
+      await page.getByRole("textbox", {name: "Testo da inserire"}).last().fill("?");
+      await page.getByRole("button", {name: "Salva"}).click();
+      await page.getByRole("button", {name: "Comandi vocali"}).click();
+      assert.equal(await page.getByRole("textbox", {name: "Frase pronunciata"}).last().inputValue(), "punto interrogativo");
+      await page.keyboard.press("Escape");
+
+      await page.getByRole("button", {name: "Impostazioni"}).click();
+      await page.getByRole("checkbox", {name: "Simula dettatura e attività audio"}).uncheck();
+      await page.getByRole("button", {name: "Chiudi impostazioni"}).click();
+      await page.getByRole("button", {name: "Attiva microfono"}).click();
+      await page.waitForSelector("#full .meter .on");
+      await page.getByRole("button", {name: "Spegni microfono"}).click();
+      assert.equal(await page.locator("#history-count").innerText(), "4");
+      await page.getByRole("button", {name: "Riduci a barra"}).click();
+      assert.ok(await page.locator("#compact").isVisible());
+      await page.getByRole("button", {name: "Espandi"}).click();
+      await page.getByRole("button", {name: "Chiudi DIT.tafono"}).click();
+      await page.getByRole("button", {name: "Riapri DIT.tafono"}).click();
+      assert.ok(await page.locator("#full").isVisible());
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    server.close();
+  }
+}
+
+main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
