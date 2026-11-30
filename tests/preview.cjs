@@ -28,15 +28,32 @@ async function main() {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   try {
     const browser = await chromium.launch({
-      channel: "msedge",
-      args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"]
+      channel: "msedge"
     });
     try {
-      const context = await browser.newContext({permissions: ["clipboard-read", "clipboard-write", "microphone"]});
+      const context = await browser.newContext({permissions: ["clipboard-read", "clipboard-write"]});
       const page = await context.newPage();
       const errors = [];
       page.on("pageerror", error => errors.push(error.message));
       page.setDefaultTimeout(8000);
+      await page.addInitScript(() => {
+        navigator.mediaDevices.getUserMedia = async () => {
+          const context = new AudioContext();
+          const source = context.createOscillator();
+          const sink = context.createMediaStreamDestination();
+          source.connect(sink);
+          source.start();
+          await context.resume();
+          const track = sink.stream.getAudioTracks()[0];
+          const stop = track.stop.bind(track);
+          track.stop = () => {
+            stop();
+            context.close();
+            document.documentElement.dataset.testMicrophoneStopped = "true";
+          };
+          return sink.stream;
+        };
+      });
       await page.goto("http://127.0.0.1:" + server.address().port);
       checkpoint = "palettes";
       for (const [label, palette] of [["Ocra", "ocra"], ["Verde", "verde"], ["Blu", "blu"]]) {
@@ -71,9 +88,11 @@ async function main() {
       await page.getByRole("checkbox", {name: "Simula dettatura e attività audio"}).uncheck();
       await page.getByRole("button", {name: "Chiudi impostazioni"}).click();
       await page.getByRole("button", {name: "Attiva microfono"}).click();
+      checkpoint = "meter";
       await page.waitForSelector("#full .meter .on");
       await page.getByRole("button", {name: "Spegni microfono"}).click();
       assert.equal(await page.locator("#history-count").innerText(), "4");
+      assert.equal(await page.locator("html").getAttribute("data-test-microphone-stopped"), "true");
       checkpoint = "layout";
       await page.getByRole("button", {name: "Riduci a barra"}).click();
       assert.ok(await page.locator("#compact").isVisible());

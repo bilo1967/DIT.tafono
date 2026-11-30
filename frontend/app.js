@@ -215,7 +215,9 @@ async function beginMicrophone(id) {
     context = new AudioContext();
     const meter = context.createAnalyser();
     meter.fftSize = 512;
-    context.createMediaStreamSource(stream).connect(meter);
+    const silent = context.createGain();
+    silent.gain.value = 0;
+    context.createMediaStreamSource(stream).connect(meter).connect(silent).connect(context.destination);
     await context.resume();
     if (id !== generation) {
       stream.getTracks().forEach(track => track.stop());
