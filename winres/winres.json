@@ -1,7 +1,16 @@
 {
   "RT_GROUP_ICON": {
     "#3": {
-      "0000": ["icon.png", "icon48.png", "icon32.png", "icon16.png"]
+      "0000": [
+        "icon_256x256.png",
+        "icon_128x128.png",
+        "icon_96x96.png",
+        "icon_64x64.png",
+        "icon_48x48.png",
+        "icon_32x32.png",
+        "icon_24x24.png",
+        "icon_16x16.png"
+      ]
     }
   }
 }
