@@ -151,7 +151,7 @@ async function main() {
                 case "PanelState": return JSON.stringify({
                   demo: false, device: "usb", historyVersion: 0, palette: "blu",
                   commands: JSON.parse(localStorage.getItem("test.commands") || "null")?.map(({t, r}) => [t, r])
-                    || [["a capo","\n"]],
+                    || [["a capo", String.fromCharCode(10)]],
                   history: Array.from({length: 35}, (_, id) => ({id, text: "Segment " + id, time: "10:42"}))
                 });
                 case "SaveProKey":
