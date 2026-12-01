@@ -301,9 +301,10 @@ function pulse(level, elapsed) {
   }
   meters.forEach(bars => bars.forEach((bar, i) => {
     const shaped = displayLevel * (0.25 + 0.75 * Math.abs(Math.sin(i * 0.61 + elapsed * 8)));
-    const height = 3 + Math.round(13 * shaped);
+    const lit = shaped > 0.04;
+    const height = lit ? 7 + Math.round(17 * shaped) : 3;
     bar.style.setProperty("--h", height + "px");
-    bar.classList.toggle("on", height > 4);
+    bar.classList.toggle("on", lit);
   }));
 }
 

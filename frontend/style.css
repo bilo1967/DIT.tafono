@@ -130,9 +130,9 @@ svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColo
 }
 .readout, .compact-readout { display: grid; align-content: center; gap: 4px; min-width: 0; flex: 1; }
 .readout > span, .compact-status { font-weight: 650; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.meter { display: flex; align-items: center; gap: 3px; height: 16px; overflow: hidden; }
-.meter > i { flex: 0 0 3px; border-radius: 2px; height: var(--h, 3px); background: var(--light); opacity: .30; transition: height .08s linear; }
-.meter > i.on { opacity: .95; background: var(--signal); }
+.meter { display: flex; align-items: center; gap: 3px; height: 24px; overflow: hidden; }
+.meter > i { flex: 0 0 3px; border-radius: 1px; height: var(--h, 3px); background: #fff; opacity: .30; transition: height .08s linear; }
+.meter > i.on { opacity: 1; }
 .history-button {
   display: flex;
   gap: 5px;

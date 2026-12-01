@@ -37,17 +37,17 @@ type paintState struct {
 }
 
 type overlayColors struct {
-	paper, band, ink, muted, accent, meterBase uint32
+	paper, band, ink, muted, meterBase uint32
 }
 
 func captureColors(palette string) overlayColors {
 	switch palette {
 	case "verde":
-		return overlayColors{0xF5FAF4, 0x34604E, 0x182F25, 0xD5EAE1, 0xA8E7C3, 0x729789}
+		return overlayColors{0xF5FAF4, 0x34604E, 0x182F25, 0xD5EAE1, 0x729789}
 	case "blu":
-		return overlayColors{0xF4F8FF, 0x345D81, 0x19314A, 0xD7E8FC, 0xAFCFFF, 0x7394B0}
+		return overlayColors{0xF4F8FF, 0x345D81, 0x19314A, 0xD7E8FC, 0x7394B0}
 	default:
-		return overlayColors{0xFFF9EE, 0x6E4C24, 0x352819, 0xF7E5CB, 0xFFCE8D, 0xB99A79}
+		return overlayColors{0xFFF9EE, 0x6E4C24, 0x352819, 0xF7E5CB, 0xB99A79}
 	}
 }
 
@@ -135,11 +135,15 @@ func (o *overlayWindow) draw(dc uintptr, width, height int32) {
 	reset()
 
 	for i, value := range state.Levels {
-		barHeight := scale(3 + int32(math.Round(10*min(1.0, max(0.0, value)))))
+		height := int32(3)
+		color := colors.meterBase
+		if value > .03 {
+			height = 7 + int32(math.Round(12*min(1.0, value)))
+			color = 0xFFFFFF
+		}
+		barHeight := scale(height)
 		x := width - pad - scale(int32(5-i)*6)
 		y := (header - barHeight) / 2
-		color := colors.meterBase
-		if value > .03 { color = colors.accent }
 		fillOverlay(dc, rect{x, y, x + scale(3), y + barHeight}, color)
 	}
 
