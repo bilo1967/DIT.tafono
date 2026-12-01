@@ -76,11 +76,13 @@ async function main() {
       checkpoint = "commands";
       await page.getByRole("button", {name: "Voice Commands"}).click();
       await page.getByRole("button", {name: "Add command"}).click();
-      await page.getByRole("textbox", {name: "Spoken phrase"}).last().fill("punto interrogativo");
-      await page.getByRole("textbox", {name: "Replacement"}).last().fill("?");
+      await page.getByRole("textbox", {name: "Spoken phrase"}).last().fill("altra riga");
+      await page.getByRole("textbox", {name: "Replacement"}).last().fill("\\n");
       await page.getByRole("button", {name: "Save"}).click();
+      const browserCommands = await page.evaluate(() => JSON.parse(localStorage.getItem("taf.commands")));
+      assert.deepEqual(browserCommands.at(-1), ["altra riga", "\n"]);
       await page.getByRole("button", {name: "Voice Commands"}).click();
-      assert.equal(await page.getByRole("textbox", {name: "Spoken phrase"}).last().inputValue(), "punto interrogativo");
+      assert.equal(await page.getByRole("textbox", {name: "Replacement"}).last().inputValue(), "\\n");
       await page.keyboard.press("Escape");
 
       checkpoint = "microphone";
@@ -147,7 +149,9 @@ async function main() {
             export const Call = {async ByName(name, id) {
               switch (name.split(".").at(-1)) {
                 case "PanelState": return JSON.stringify({
-                  demo: false, device: "usb", commands: [], historyVersion: 0, palette: "blu",
+                  demo: false, device: "usb", historyVersion: 0, palette: "blu",
+                  commands: JSON.parse(localStorage.getItem("test.commands") || "null")?.map(({t, r}) => [t, r])
+                    || [["a capo","\n"]],
                   history: Array.from({length: 35}, (_, id) => ({id, text: "Segment " + id, time: "10:42"}))
                 });
                 case "SaveProKey":
@@ -157,6 +161,12 @@ async function main() {
                   if (name !== "github.com/bilo1967/DIT.tafono/internal/desktop.WindowService.BuildNumber") throw Error(name);
                   return "123";
                 case "HasProKey": return false;
+                case "Save":
+                  if (name !== "github.com/bilo1967/DIT.tafono/internal/config.VoiceCommandsService.Save") throw Error(name);
+                  localStorage.setItem("test.commands", JSON.stringify(id));
+                  return;
+                case "PanelChange": return;
+                case "ClosePanel": document.querySelector("#commands").close(); return;
                 case "Catalog": return catalog;
                 case "State": return {...state};
                 case "Select": state.pending = id; state.phase = "downloading"; state.revision++; return;
@@ -214,6 +224,30 @@ async function main() {
       await segments.evaluate(list => { list.scrollTop = list.scrollHeight; });
       assert.ok(await segments.evaluate(list => list.scrollTop > 0));
       assert.deepEqual(await clearHistory.boundingBox(), clearPosition);
+
+      checkpoint = "voice-command-escapes";
+      await settings.goto("http://wails.localhost/?panel=commands");
+      const replacements = settings.getByRole("textbox", {name: "Replacement"});
+      await replacements.first().waitFor();
+      assert.equal(await replacements.first().inputValue(), "\\n");
+      const escapeCases = [
+        {t: "altra riga", typed: "\\n\\n", r: "\n\n"},
+        {t: "sbarretta inversa", typed: "\\\\", r: "\\"},
+        {t: "escape letterale", typed: "\\\\n", r: "\\n"}
+      ];
+      for (const {t, typed} of escapeCases) {
+        await settings.getByRole("button", {name: "Add command"}).click();
+        await settings.getByRole("textbox", {name: "Spoken phrase"}).last().fill(t);
+        await replacements.last().fill(typed);
+      }
+      await settings.getByRole("button", {name: "Save", exact: true}).click();
+      await settings.getByRole("dialog", {name: "Voice Commands"}).waitFor({state: "hidden"});
+      const nativeCommands = await settings.evaluate(() => JSON.parse(localStorage.getItem("test.commands")));
+      assert.deepEqual(nativeCommands, [{t: "a capo", r: "\n"}, ...escapeCases.map(({t, r}) => ({t, r}))]);
+      await settings.reload();
+      await replacements.first().waitFor();
+      assert.deepEqual(await replacements.evaluateAll(inputs => inputs.map(input => input.value)),
+        ["\\n", ...escapeCases.map(({typed}) => typed)]);
       await settings.close();
 
       checkpoint = "latched-microphone";

@@ -45,6 +45,17 @@ test("a split newline command replaces previously published words",()=>{
   assert.equal(a.push(" capo, poi continuiamo"),"Questa frase va\npoi continuiamo");
 });
 
+test("saved replacements distinguish a newline, a backslash and a literal escape", () => {
+  const savedRules = JSON.parse(String.raw`[
+    {"t":"a capo","r":"\n"},
+    {"t":"sbarretta inversa","r":"\\"},
+    {"t":"escape letterale","r":"\\n"}
+  ]`);
+  assert.equal(krokoReplaceCommands("a capo", savedRules), "\n");
+  assert.equal(krokoReplaceCommands("sbarretta inversa", savedRules), "\\");
+  assert.equal(krokoReplaceCommands("escape letterale", savedRules), "\\n");
+});
+
 test("punctuation from subsequent segments updates the preceding text",()=>{
   const a=create();
   assert.equal(a.push("Concludo"),"Concludo");

@@ -16,7 +16,8 @@ const phrases = [
   ["I went over the meeting notes. ", "We can send the summary by tomorrow morning."],
   ["Let’s pause between sentences during the rehearsal. ", "That will make the transcript easier to review."]
 ];
-const initialCommands = [["punto fermo", "."], ["virgola", ","], ["a capo", "\\n"]];
+const initialCommands = [["punto fermo", "."], ["virgola", ","], ["a capo", "\n"]];
+const commandEscapes = {n: "\n", t: "\t", "\\": "\\"};
 
 function loadSetting(key, fallback) {
   try {
@@ -536,10 +537,10 @@ function syncMic() {
 function addCommandRow(phrase = "", output = "") {
   const row = document.createElement("div");
   row.className = "command-row";
-  row.innerHTML = '<input aria-label="Spoken phrase" required><input aria-label="Replacement" required><button type="button" class="icon" aria-label="Remove command" title="Remove command"><svg><use href="#i-close"/></svg></button>';
+  row.innerHTML = '<input aria-label="Spoken phrase" required><input aria-label="Replacement" aria-describedby="command-help" required><button type="button" class="icon" aria-label="Remove command" title="Remove command"><svg><use href="#i-close"/></svg></button>';
   const [spoken, replacement] = row.querySelectorAll("input");
   spoken.value = phrase;
-  replacement.value = native ? output.replaceAll("\\", "\\\\").replaceAll("\n", "\\n").replaceAll("\t", "\\t") : output;
+  replacement.value = output.replaceAll("\\", "\\\\").replaceAll("\n", "\\n").replaceAll("\t", "\\t");
   row.querySelector("button").onclick = () => row.remove();
   $("#command-rows").append(row);
   return spoken;
@@ -719,11 +720,11 @@ $("#reopen").onclick = () => {
 $("#add-command").onclick = () => addCommandRow().focus();
 $("#command-form").onsubmit = async event => {
   event.preventDefault();
-  const rows = $$(".command-row").map(row => [...row.querySelectorAll("input")].map(input => input.value));
-  if (native) {
-    const escapes = {n: "\n", t: "\t", "\\": "\\"};
-    rows.forEach(row => { row[1] = row[1].replace(/\\([nt\\])/g, (_, key) => escapes[key]); });
-  }
+  const rows = $$(".command-row").map(row => {
+    const [spoken, replacement] = row.querySelectorAll("input");
+    const output = replacement.value.replace(/\\([nt\\])/g, (_, key) => commandEscapes[key]);
+    return [spoken.value, output];
+  });
   if (await submitPanelChange("commands", rows)) closePanel();
 };
 $("#clear-history").onclick = async () => {

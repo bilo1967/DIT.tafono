@@ -243,7 +243,8 @@ svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColo
 #commands[open], #history[open], #settings[open] { display: flex; flex-direction: column; overflow: hidden; }
 #settings .sheet-content { min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
 .sheet-header { flex: none; }
-#command-form { grid-template-rows: auto minmax(0, 1fr) auto auto; flex: 1; min-height: 0; }
+#command-form { grid-template-rows: auto auto minmax(0, 1fr) auto auto; flex: 1; min-height: 0; }
+#command-help { margin: 0; color: var(--soft); font-size: 12px; }
 .command-rows { display: grid; align-content: start; gap: 6px; overflow-y: auto; scrollbar-gutter: stable; padding: 3px 4px; }
 .command-row .icon { width: 30px; }
 .sheet-actions { display: flex; justify-content: flex-end; }
