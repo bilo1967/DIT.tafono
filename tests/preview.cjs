@@ -161,11 +161,6 @@ async function main() {
                   if (name !== "github.com/bilo1967/DIT.tafono/internal/desktop.WindowService.BuildNumber") throw Error(name);
                   return "123";
                 case "HasProKey": return false;
-                case "LoadHotWords":
-                  return JSON.parse(localStorage.getItem("test.hotwords") || "null") || {text: "", boost: 1.5};
-                case "SaveHotWords":
-                  localStorage.setItem("test.hotwords", JSON.stringify(id));
-                  return;
                 case "Save":
                   if (name !== "github.com/bilo1967/DIT.tafono/internal/config.VoiceCommandsService.Save") throw Error(name);
                   localStorage.setItem("test.commands", JSON.stringify(id));
@@ -245,14 +240,6 @@ async function main() {
         await settings.getByRole("textbox", {name: "Spoken phrase"}).last().fill(t);
         await replacements.last().fill(typed);
       }
-      const hotwordsTab = settings.getByRole("tab", {name: "Hot words"});
-      const phrases = settings.getByRole("textbox", {name: "Words and phrases"});
-      const boost = settings.getByRole("spinbutton", {name: "Default boost"});
-      await hotwordsTab.click();
-      assert.equal(await replacements.first().isVisible(), false);
-      assert.equal(await boost.inputValue(), "1.5");
-      await boost.fill("1.8");
-      await phrases.fill("respeaking\nUniversità di Bologna :2.5");
       await settings.getByRole("button", {name: "Save", exact: true}).click();
       await settings.getByRole("dialog", {name: "Voice Commands"}).waitFor({state: "hidden"});
       const nativeCommands = await settings.evaluate(() => JSON.parse(localStorage.getItem("test.commands")));
@@ -261,9 +248,6 @@ async function main() {
       await replacements.first().waitFor();
       assert.deepEqual(await replacements.evaluateAll(inputs => inputs.map(input => input.value)),
         ["\\n", ...escapeCases.map(({typed}) => typed)]);
-      await hotwordsTab.click();
-      assert.equal(await boost.inputValue(), "1.8");
-      assert.equal(await phrases.inputValue(), "respeaking\nUniversità di Bologna :2.5");
       await settings.close();
 
       checkpoint = "latched-microphone";

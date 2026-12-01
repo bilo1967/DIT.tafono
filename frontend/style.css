@@ -198,7 +198,7 @@ svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColo
 .sheet .icon:hover { background: var(--line); }
 .sheet-content { padding: 15px 19px; display: grid; gap: 15px; }
 .field { display: grid; gap: 4px; font-weight: 650; font-size: 13px; }
-.field select, .field input, .field textarea, .command-rows input {
+.field select, .field input, .command-rows input {
   color: var(--ink);
   min-height: 34px;
   width: 100%;
@@ -243,16 +243,8 @@ svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColo
 #commands[open], #history[open], #settings[open] { display: flex; flex-direction: column; overflow: hidden; }
 #settings .sheet-content { min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
 .sheet-header { flex: none; }
-#command-form { grid-template-rows: minmax(0, 1fr) auto; flex: 1; min-height: 0; }
-.command-tabs { display: flex; gap: 5px; }
-.command-tabs button { padding: 6px 9px; color: var(--ink); background: transparent; border: 0; border-bottom: 2px solid transparent; font-weight: 650; }
-.command-tabs button[aria-selected="true"] { border-color: var(--accent); color: var(--accent); }
-.command-pane { display: grid; gap: 15px; min-height: 0; }
-#voice-commands-pane { grid-template-rows: auto auto minmax(0, 1fr) auto; }
-#hotwords-pane { grid-template-rows: auto auto minmax(0, 1fr) auto; overflow: auto; }
-.command-pane p { margin: 0; color: var(--soft); font-size: 12px; }
-.hotwords-field { grid-template-rows: auto minmax(0, 1fr); }
-#hotwords-text { min-height: 0; padding: 7px 8px; resize: none; font-family: inherit; }
+#command-form { grid-template-rows: auto auto minmax(0, 1fr) auto auto; flex: 1; min-height: 0; }
+#command-help { margin: 0; color: var(--soft); font-size: 12px; }
 .command-rows { display: grid; align-content: start; gap: 6px; overflow-y: auto; scrollbar-gutter: stable; padding: 3px 4px; }
 .command-row .icon { width: 30px; }
 .sheet-actions { display: flex; justify-content: flex-end; }

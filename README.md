@@ -15,12 +15,6 @@ On a fresh installation DIT.tafono Portable downloads Italian Community 64-L on 
 
 To adjust all microphone activity meters, close the app, edit `"meterGain": 4` in `config/preferences.json`, then reopen it. Use a positive number. Higher values make quiet speech more visible. The setting affects the display only.
 
-### Experimental hot words
-
-Open **Voice Commands**, then **Hot words**. Enter one phrase per line and optionally append a boost, such as `Università di Bologna :2.5`. Lines without a boost use **Default boost**. **Save** stores the list in `config/hotwords.json`.
-
-Kroko uses its default tokenizer and switches to modified beam search when the list is nonempty. The next model load picks up the changes. Restart the app to reload the current model. To disable hot words, clear the list, save and reload the model.
-
 | Path | Contents |
 | --- | --- |
 | `config/` | Portable preferences, voice commands, Kroko settings and optional Pro key |
