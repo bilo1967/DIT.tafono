@@ -5,8 +5,9 @@ Scopo
 DIT.tafono è un'app di dettatura locale per Windows x64, basata sulla
 pipeline Kroko e sui comandi vocali di LS.DIT. La GUI Wails 3 è in
 inglese. La barra compatta resta in primo piano e si può espandere per
-vedere l'ultimo paragrafo. Settings, Voice Commands e Clipboard si aprono
-in finestre modali. Le palette sono Ochre, Green e Blue. L'icona Windows
+vedere l'ultimo paragrafo. La barra è larga 428 px e la vista estesa
+550 px. Settings, Voice Commands e Clipboard si aprono in finestre
+modali, che si possono chiudere lasciando aperta la finestra principale. Le palette sono Ochre, Green e Blue. L'icona Windows
 è il fumetto crema con forma d'onda su fondo ocra.
 
 Dettatura
@@ -14,9 +15,11 @@ Il clic sul microfono avvia e termina la dettatura. Ctrl seguito da Win
 attiva il push-to-talk, che termina al rilascio di uno dei due tasti.
 La vista estesa mostra l'ultimo paragrafo e i risultati parziali.
 Clipboard consente di copiare o eliminare singoli elementi e svuotare la
-cronologia della sessione. L'inserimento automatico nelle altre
-applicazioni è disponibile solo nella prova separata con il tag inputtest.
-I comandi vocali predefiniti sono in italiano e sono modificabili.
+cronologia della sessione. Al termine, il testo definitivo viene inserito
+nel controllo di origine se conserva il focus. Con il microfono avviato
+tramite clic, DIT.tafono può ridare il focus all'ultima finestra esterna.
+La cronologia conserva comunque il testo. I comandi vocali predefiniti
+sono in italiano e sono modificabili in una lista scorrevole.
 La ricomposizione dei segmenti conserva gli spazi nativi di Kroko.
 
 Kroko e modelli
@@ -30,7 +33,7 @@ Alla prima apertura viene scaricato Italian Community 64-L. Ai lanci
 successivi si carica il modello dell'ultima selezione completata.
 Settings filtra per lingua. Download scarica e attiva, Use attiva dalla
 cache e Cancel annulla la preparazione in corso. Il progresso compare
-nella barra di stato. I Pro richiedono una chiave, i Community no.
+nella barra di stato. Uno spinner mostra la preparazione in Settings. I Pro richiedono una chiave, i Community no.
 
 Catalogo attuale: IT, EN, ES, DE, FR, PT, JP, BG, PL e SV. Sono presenti 12
 Pro e 13 Community. Per JP, BG e PL nel catalogo corrente ci sono solo
@@ -54,6 +57,8 @@ Dove guardare
 - model_service.go: catalogo, stato, cancellazione e scelta del server.
 - kroko_models.go: catalogo, download e cache degli archivi.
 - kroko_runtime.go: processo residente e protocollo audio WebSocket.
+- destination_windows.go: associazione della dettatura al controllo
+  Windows di origine e consegna del testo.
 - frontend/dictation.js, kroko-worklet.js e kroko-assembler.js: audio,
   fine sessione e ricomposizione del testo.
 - .github/workflows/windows.yml: test, risorse winres e pacchetto x64.
@@ -61,12 +66,12 @@ Dove guardare
 
 Verifiche
 La build Windows x64, i test Go e i test dell'interfaccia in Edge sono
-passati. I test coprono anche la cancellazione del download e la
-transizione Download → Cancel. La build Pro del server ha caricato
-Italian Community 64-L senza chiave e completato due sessioni
-WebSocket sullo stesso processo. Il test usa un segnale di prova,
-senza verificare la trascrizione di una voce reale. Resta da provare
-l'uso col microfono su un desktop Windows e un modello Pro con chiave.
+passati. I test coprono lo scorrimento dei comandi vocali e lo spinner
+dei modelli. Una prova Windows precedente ha verificato che il server
+Pro carica Italian Community 64-L senza chiave e completa due sessioni
+WebSocket sullo stesso processo. Restano da verificare su un desktop
+Windows la dettatura con microfono, l'inserimento nelle applicazioni e la
+chiusura delle finestre modali. Un modello Pro con chiave resta da provare.
 
 Ultimo pacchetto verificato al momento della scrittura:
-https://github.com/bilo1967/DIT.tafono/actions/runs/46536647193/artifacts/15434127860
+https://github.com/bilo1967/DIT.tafono/actions/runs/46541320796/artifacts/15436956482
