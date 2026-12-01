@@ -47,6 +47,14 @@ let hasProKey = false;
 let dictation;
 let destination;
 let inserting = false;
+let capturePhase = "";
+let captureFinal = "";
+let capturePartial = "";
+let captureLanguage = "";
+let captureLevels = [0, 0, 0, 0, 0];
+let queuedOverlay;
+let overlaySending = false;
+let overlayVisible = false;
 let runEntries = [];
 let device = loadSetting("device", "");
 let commands = loadSetting("commands", initialCommands);
@@ -164,12 +172,47 @@ async function connectModels(startup = false) {
   updateModelState(await runtime.Call.ByName("main.ModelService." + action));
 }
 
+function publishCaptureOverlay() {
+  if (!runtime || externalPanel || (!capturePhase && !overlayVisible)) return;
+  overlayVisible = Boolean(capturePhase);
+  const footer = capturePhase === "transcribing" ? "Finishing dictation" :
+    modelStatus || (held ? "Release Ctrl+Win to paste" : "Click mic or press Ctrl+Win to finish");
+  queuedOverlay = {
+    phase: capturePhase, compact: layout === "compact", language: captureLanguage,
+    text: captureFinal + capturePartial, footer, palette: root.dataset.palette, levels: [...captureLevels]
+  };
+  if (!overlaySending) void sendCaptureOverlay();
+}
+
+async function sendCaptureOverlay() {
+  overlaySending = true;
+  while (queuedOverlay) {
+    const snapshot = queuedOverlay;
+    queuedOverlay = null;
+    try {
+      await runtime.Call.ByName("main.WindowService.UpdateCaptureOverlay", snapshot);
+    } catch (error) {
+      console.error("Capture overlay:", error);
+    }
+  }
+  overlaySending = false;
+}
+
+function endCaptureOverlay() {
+  capturePhase = "";
+  publishCaptureOverlay();
+}
+
 function showDictationText(partial = "") {
   const space = lastText && partial && !/^[\s\p{P}]/u.test(partial) && !/\s$/u.test(lastText) ? " " : "";
   showText(lastText || (partial ? "" : "Ready to dictate."), space + partial, Boolean(partial));
+  const continuation = captureFinal && partial && !/^[\s\p{P}]/u.test(partial) && !/\s$/u.test(captureFinal) ? " " : "";
+  capturePartial = continuation + partial;
+  publishCaptureOverlay();
 }
 
 function receiveDictation(text) {
+  captureFinal = text;
   const paragraphs = text.split(/\n{2,}/);
   lastText = paragraphs.at(-1);
   showDictationText();
@@ -215,6 +258,7 @@ function applyPalette(choice) {
   root.dataset.palette = choice;
   $$("button[data-palette]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.palette === choice)));
   if (!native) saveSetting("palette", choice);
+  publishCaptureOverlay();
 }
 
 function displayLayout() {
@@ -231,6 +275,7 @@ async function changeLayout(next) {
   displayLayout();
   try {
     if (runtime) await runtime.Call.ByName("main.WindowService.SetCompact", next === "compact");
+    publishCaptureOverlay();
     (next === "compact" ? $("#compact [data-layout]") : $("#full [data-layout]")).focus({preventScroll: true});
   } catch {
     layout = previous;
@@ -240,6 +285,10 @@ async function changeLayout(next) {
 }
 
 function pulse(level, elapsed) {
+  if (capturePhase === "listening") {
+    captureLevels = [...captureLevels.slice(1), level];
+    publishCaptureOverlay();
+  }
   bars.forEach(group => group.forEach((bar, i) => {
     const shaped = level * (0.25 + 0.75 * Math.abs(Math.sin(i * 0.61 + elapsed * 8)));
     const height = 3 + Math.round(13 * shaped);
@@ -253,6 +302,7 @@ function renderStatus() {
     element.textContent = modelStatus || micStatus;
     element.title = element.textContent;
   });
+  publishCaptureOverlay();
 }
 
 function displayStatus(label) {
@@ -424,11 +474,18 @@ function syncMic() {
     updateMicControls();
     if (active) {
       destination = runtime.Call.ByName("main.WindowService.CaptureDestination", held && !latched).catch(() => null);
+      capturePhase = "listening";
+      captureFinal = capturePartial = "";
+      captureLevels = [0, 0, 0, 0, 0];
+      captureLanguage = modelName(modelCatalog.find(entry => entry.id === (modelState.active || modelState.selected)));
       runEntries = [];
       lastText = "";
       showDictationText();
       dictation.start(deviceSelect.value);
     } else {
+      capturePhase = "transcribing";
+      captureLevels = [0, 0, 0, 0, 0];
+      publishCaptureOverlay();
       dictation.stop();
     }
     return;
@@ -590,8 +647,10 @@ async function showPanel(trigger) {
 }
 
 function setHeld(value) {
+  if (!value) latched = false;
   held = value;
   syncMic();
+  publishCaptureOverlay();
 }
 
 $$("[data-palettes]").forEach(group => {
@@ -607,6 +666,7 @@ $$("[data-palettes]").forEach(group => {
 $$("[data-layout]").forEach(button => button.onclick = () => changeLayout(button.dataset.layout));
 $$("[data-mic]").forEach(button => button.onclick = () => {
   latched = !active;
+  if (active) held = false;
   syncMic();
 });
 $$("[data-panel]").forEach(button => {
@@ -728,6 +788,10 @@ if (externalPanel) {
         openStream: () => runtime.Stream("kroko-audio"),
         getCommands: () => commands.map(([t, r]) => ({t, r})),
         onStatus: displayStatus,
+        onReady: language => {
+          captureLanguage = language || captureLanguage;
+          publishCaptureOverlay();
+        },
         onFinal: receiveDictation,
         onPartial: showDictationText,
         onLevel: pulse,
@@ -737,11 +801,15 @@ if (externalPanel) {
           const target = destination;
           destination = null;
           if (error) {
+            endCaptureOverlay();
             displayStatus(error);
             showNotice(error);
             return;
           }
-          if (!text) return;
+          if (!text) {
+            endCaptureOverlay();
+            return;
+          }
           inserting = true;
           try {
             const id = await target;
@@ -751,6 +819,7 @@ if (externalPanel) {
             showNotice("Could not insert text. You can copy it from Clipboard.");
           } finally {
             inserting = false;
+            endCaptureOverlay();
           }
         }
       });

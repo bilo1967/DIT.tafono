@@ -111,7 +111,7 @@ func runKrokoAudio(conn *application.StreamConn, process *krokoProcess, model kr
 		}
 	}()
 
-	if err := conn.SendJSON(map[string]string{"type":"ready", "model":model.Label}); err != nil { return err }
+	if err := conn.SendJSON(map[string]string{"type":"ready", "model":model.Label, "language":model.Language}); err != nil { return err }
 	for {
 		frame, err := conn.Receive()
 		if err != nil { return nil }

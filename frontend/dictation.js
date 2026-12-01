@@ -18,7 +18,7 @@ function downloadStatus(packet) {
 
 // Audio capture and decoding start together so the beginning of a dictation can
 // be buffered while the model loads. The decoder owns the authoritative finals.
-export function createDictation({openStream, getCommands, onStatus, onFinal, onPartial, onLevel, onEnd}) {
+export function createDictation({openStream, getCommands, onStatus, onReady = () => {}, onFinal, onPartial, onLevel, onEnd}) {
   let session;
 
   function closeAudio(current) {
@@ -137,6 +137,7 @@ export function createDictation({openStream, getCommands, onStatus, onFinal, onP
             break;
           case "ready":
             current.ready = true;
+            onReady(packet.language);
             onStatus(current.stopping ? "Finishing…" : current.capturing ? "Listening" : "Starting microphone…");
             drain(current);
             break;

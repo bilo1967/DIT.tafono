@@ -157,6 +157,18 @@ async function main() {
       assert.equal(await settings.getByRole("status", {name: "Preparing Pro 32-L · 002"}).count(), 0);
       await settings.close();
 
+      checkpoint = "latched-microphone";
+      await page.reload();
+      await page.evaluate(() => localStorage.setItem("taf.demo", "true"));
+      await page.reload();
+      await page.getByRole("button", {name: "Start dictation"}).click();
+      await page.keyboard.down("Control");
+      await page.keyboard.down("Meta");
+      await page.getByRole("button", {name: "Stop dictation"}).waitFor();
+      await page.keyboard.up("Meta");
+      await page.keyboard.up("Control");
+      await page.getByRole("button", {name: "Start dictation"}).waitFor();
+
       checkpoint = "commands-scroll";
       await page.reload();
       await page.evaluate(() => localStorage.setItem("taf.commands", JSON.stringify(

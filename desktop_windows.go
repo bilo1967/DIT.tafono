@@ -41,6 +41,7 @@ type WindowService struct {
 	window     *application.WebviewWindow
 	hotkeyOnce sync.Once
 	lastShape  atomic.Uint64
+	overlay overlayWindow
 	panelMu    sync.Mutex
 	panel      *application.WebviewWindow
 	panelState string
@@ -89,6 +90,7 @@ func main() {
 	app.OnShutdown(models.close)
 	service := &WindowService{app: app, panelViews: make(map[string]*application.WebviewWindow)}
 	app.RegisterService(application.NewService(service))
+	app.OnShutdown(service.overlay.close)
 	service.window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "dictation",
 		Title:            "DIT.tafono",

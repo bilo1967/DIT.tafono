@@ -28,6 +28,7 @@ test("buffers audio while loading, drains the recorder and accepts the last fina
   const writes = [];
   const statuses = [];
   const final = [];
+  const partials = [];
   const endings = [];
   const stream = {
     bufferedAmount: 0,
@@ -39,7 +40,7 @@ test("buffers audio while loading, drains the recorder and accepts the last fina
     getCommands: () => [{t: "punto fermo", r: "."}],
     onStatus: message => statuses.push(message),
     onFinal: text => final.push(text),
-    onPartial() {},
+    onPartial: text => partials.push(text),
     onLevel() {},
     onEnd: (error, text) => endings.push({error, text})
   });
@@ -57,7 +58,10 @@ test("buffers audio while loading, drains the recorder and accepts the last fina
   }
   fromKroko({type: "ready"});
   assert.deepEqual(writes, [[5, 6], [7, 8], [1]]);
+  fromKroko({type: "interim", text: "una pro"});
+  assert.equal(partials.at(-1), "una pro");
   fromKroko({type: "final", text: "una prova punto fermo"});
+  assert.equal(partials.at(-1), "");
   assert.deepEqual(final, ["Una prova."]);
   fromKroko({type: "done"});
   assert.deepEqual(endings, [{error: undefined, text: "Una prova."}]);
