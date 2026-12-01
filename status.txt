@@ -2,15 +2,16 @@ DIT.tafono Portable — contesto per riprendere il lavoro
 Aggiornato il 1 dicembre 2026
 
 Repository: https://github.com/bilo1967/DIT.tafono
-Ramo: main. Ultimo commit applicativo verificato: ef47023d, Build 18.
+Ramo: main. Ultimo commit applicativo verificato: ad4a9d74, Build 19.
 Progetto di origine della pipeline ASR: https://github.com/bilo1967/LS.DIT
 Il nome DIT.tafono Portable distingue l'app desktop dalla versione web.
 
 Scopo e interfaccia
 App portable di dettatura locale per Windows x64, scritta in Go 1.26
 con Wails 3 e WebView2. Interfaccia in inglese. La barra compatta
-(428 px) resta in primo piano e si può espandere nella vista da 550 px,
-con l'ultimo paragrafo acquisito. Finestra senza caption di sistema,
+(448 px) resta in primo piano e si può espandere nella vista da 550 px,
+con l'ultimo paragrafo acquisito. Il meter della barra compatta applica
+un guadagno visivo del 20%. Finestra senza caption di sistema,
 angoli stondati, palette Ochre, Green e Blue. Icona attuale: fumetto
 crema con forma d'onda su fondo ocra. Settings, Voice Commands e
 Clipboard sono finestre modali. Chiuderle lascia aperta la finestra
@@ -97,7 +98,7 @@ Mappa del codice
   build, risorse Windows, test e pacchetto. README.md: istruzioni d'uso.
 
 Verificato e da verificare
-Build 18: test Go, test JavaScript e verifica UI in Edge passati, come
+Build 19: test Go, test JavaScript e verifica UI in Edge passati, come
 la verifica delle risorse versione di Windows. Il test Edge simula il
 bridge Wails e i microfoni. Copre la lista prima della prima dettatura,
 il salvataggio dei comandi e la riapertura dell'editor. I test
@@ -112,5 +113,5 @@ Windows. Il porting macOS resta da fare. Da verificare per macOS:
 runtime Kroko distribuibile, overlay, scorciatoia globale, focus e
 inserimento del testo nelle altre applicazioni.
 
-Ultimo pacchetto Windows x64 verificato — Build 18 (13,8 MB):
-https://github.com/bilo1967/DIT.tafono/actions/runs/46622616313/artifacts/15474070727
+Ultimo pacchetto Windows x64 verificato — Build 19 (13,8 MB):
+https://github.com/bilo1967/DIT.tafono/actions/runs/46644160222/artifacts/15485779124
