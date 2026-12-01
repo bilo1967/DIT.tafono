@@ -1,8 +1,8 @@
-DIT.tafono — stato del ramo main
+DIT.tafono Portable — stato del ramo main
 Data: 1 dicembre 2026
 
 Scopo
-DIT.tafono è un'app di dettatura locale per Windows x64, basata sulla
+DIT.tafono Portable è un'app di dettatura locale per Windows x64, basata sulla
 pipeline Kroko e sui comandi vocali di LS.DIT. La GUI Wails 3 è in
 inglese. La barra compatta resta in primo piano e si può espandere per
 vedere l'ultimo paragrafo. La barra è larga 428 px e la vista estesa
@@ -62,27 +62,32 @@ Italian Pro già scaricato. kroko-pro/ contiene il server e le sue DLL.
 Il pacchetto non contiene modelli né chiavi. Serve il runtime WebView2.
 
 Dove guardare
-- model_service.go: catalogo, stato, cancellazione e scelta del server.
-- kroko_models.go: catalogo, download e cache degli archivi.
-- kroko_runtime.go: processo residente e protocollo audio WebSocket.
-- overlay_windows.go e overlay_paint_windows.go: riquadro nativo e
-  gestione del primo piano senza attivazione.
-- destination_windows.go: associazione della dettatura al controllo
-  Windows di origine e consegna del testo.
-- frontend/dictation.js, kroko-worklet.js e kroko-assembler.js: audio,
-  fine sessione e ricomposizione del testo.
-- .github/workflows/windows.yml: test, risorse winres e pacchetto x64.
+- cmd/dit-tafono/: punti di ingresso per app e test di inserimento.
+- internal/desktop/: integrazione Wails, finestre, scorciatoia e
+  inserimento del testo specifici per Windows.
+- internal/kroko/: catalogo, download, cache, modello residente e
+  protocollo audio WebSocket. Il nome del binario dipende dalla piattaforma.
+- internal/config/: impostazioni portable, comandi vocali e chiave Pro.
+- frontend/: interfaccia incorporata, acquisizione audio e ricomposizione.
+- scripts/build-windows.ps1 e winres/: compilazione e risorse Windows.
+- .github/workflows/windows.yml: test e creazione del pacchetto x64.
 - README.md: istruzioni di compilazione e di avvio.
 
+Numero di build
+Il workflow passa il suo numero di esecuzione allo script di build.
+Il numero compare in piccolo in Settings ed entra nella risorsa versione
+dell'eseguibile. Il nome prodotto è DIT.tafono Portable. Autore:
+Gabriele Carioli. Organizzazione: DIT - University of Bologna.
+Lingua: English. Il nome del file di avvio è DIT.tafono.exe.
+
 Verifiche
-La build Windows x64, i test Go e i test dell'interfaccia in Edge sono
-passati. Il test Win32 mostra e nasconde il riquadro di dettatura senza
-renderlo la finestra attiva. I test coprono anche i risultati interim e
-lo stop tramite Ctrl+Win dopo l'avvio del microfono con il mouse.
+Build 14, Windows x64. Test Go e test dell'interfaccia in Edge passati.
+Il workflow ha verificato le proprietà versione dell'eseguibile.
+Il test Edge verifica la comparsa del numero nel pannello Settings.
 Una prova precedente ha confermato il riuso dello stesso server Kroko
 per due sessioni Community. Restano da verificare su un desktop reale
-la resa grafica del riquadro durante la dettatura, l'inserimento nelle
-applicazioni e un modello Pro con chiave.
+la dettatura e l'inserimento nelle applicazioni con un modello Pro.
+La separazione dei pacchetti prepara il porting, che resta da fare.
 
 Ultimo pacchetto verificato al momento della scrittura:
-https://github.com/bilo1967/DIT.tafono/actions/runs/46546774898/artifacts/15437454809
+https://github.com/bilo1967/DIT.tafono/actions/runs/46602763683/artifacts/15463664986
