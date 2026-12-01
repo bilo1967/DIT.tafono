@@ -54,7 +54,7 @@ func (*ConfigService) SavePreference(field, value string) error {
 
 func portableConfigPath(executableDir, file string) (string, error) {
  switch file {
- case "preferences.json", "voice-commands.json", "kroko.json":
+ case "preferences.json", "voice-commands.json", "hotwords.json", "kroko.json":
   return filepath.Join(executableDir, "config", file), nil
  default:
   return "", fmt.Errorf("unsupported config filename: %s", file)
