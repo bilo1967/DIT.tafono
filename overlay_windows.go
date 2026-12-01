@@ -144,9 +144,10 @@ func (o *overlayWindow) run() {
 
 	const wsPopup = 0x80000000
 	const wsExToolWindow = 0x80
+	const wsExTopmost = 0x08
 	const wsExNoActivate = 0x08000000
 	hwnd, _, err := createWindowEx.Call(
-		wsExToolWindow|wsExNoActivate, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(name)),
+		wsExToolWindow|wsExNoActivate|wsExTopmost, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(name)),
 		wsPopup, 0, 0, 1, 1, 0, 0, instance, 0,
 	)
 	runtime.KeepAlive(name)
@@ -234,9 +235,15 @@ func (o *overlayWindow) refresh(hwnd uintptr) {
 				deleteObject.Call(region)
 			}
 		}
-		setWindowPos.Call(hwnd, ^uintptr(0), uintptr(bounds.left), uintptr(bounds.top),
+		shown, _, _ := setWindowPos.Call(hwnd, ^uintptr(0), uintptr(bounds.left), uintptr(bounds.top),
 			uintptr(bounds.right-bounds.left), uintptr(bounds.bottom-bounds.top), swpNoActivate|swpShowWindow)
-		o.visible = true
+		o.visible = shown != 0
+	} else {
+		// Other floating windows can move ahead of the overlay while it is
+		// open. Restore its position in the topmost group without activation.
+		const swpNoSize = 1
+		const swpNoMove = 2
+		setWindowPos.Call(hwnd, ^uintptr(0), 0, 0, 0, 0, swpNoActivate|swpNoSize|swpNoMove)
 	}
 	invalidateRect.Call(hwnd, 0, 0)
 }

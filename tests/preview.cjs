@@ -115,6 +115,7 @@ async function main() {
       assert.deepEqual(errors, []);
       checkpoint = "model-selector";
       const settings = await context.newPage();
+      await settings.setViewportSize({width: 460, height: 645});
       await settings.route("http://wails.localhost/**", async route => {
         const {pathname} = new URL(route.request().url());
         if (pathname === "/wails/runtime.js") {
@@ -128,7 +129,13 @@ async function main() {
             export const Events = {On() {}};
             export const Call = {async ByName(name, id) {
               switch (name.split(".").at(-1)) {
-                case "PanelState": return JSON.stringify({demo: false, device: "", commands: [], history: [], historyVersion: 0, palette: "blu"});
+                case "PanelState": return JSON.stringify({
+                  demo: false, device: "", commands: [], historyVersion: 0, palette: "blu",
+                  history: Array.from({length: 35}, (_, id) => ({id, text: "Segment " + id, time: "10:42"}))
+                });
+                case "SaveProKey":
+                  if (id !== "A".repeat(64)) throw Error("Unexpected key");
+                  return;
                 case "HasProKey": return false;
                 case "Catalog": return catalog;
                 case "State": return {...state};
@@ -155,6 +162,27 @@ async function main() {
       await settings.getByRole("button", {name: "Cancel Pro 32-L · 002"}).click();
       await settings.getByRole("button", {name: "Download Pro 32-L · 002"}).waitFor();
       assert.equal(await settings.getByRole("status", {name: "Preparing Pro 32-L · 002"}).count(), 0);
+      checkpoint = "save-pro-key";
+      assert.equal(await settings.getByText("Shortcut", {exact: true}).count(), 0);
+      await settings.getByText("Kroko Pro key", {exact: true}).click();
+      await settings.getByLabel("License key").fill("A".repeat(64));
+      const saveKey = settings.getByRole("button", {name: "Save key"});
+      assert.ok(await saveKey.evaluate(button => button.getBoundingClientRect().bottom <= innerHeight));
+      await saveKey.click();
+      await settings.getByText("Kroko Pro key saved.").waitFor();
+      assert.equal(await settings.getByLabel("License key").inputValue(), "");
+
+      checkpoint = "clipboard-scroll";
+      await settings.setViewportSize({width: 460, height: 480});
+      await settings.goto("http://wails.localhost/?panel=history");
+      const segments = settings.locator("#segments");
+      await segments.getByText("Segment 34", {exact: true}).waitFor();
+      assert.ok(await segments.evaluate(list => list.scrollHeight > list.clientHeight));
+      const clearHistory = settings.getByRole("button", {name: "Clear Clipboard History"});
+      const clearPosition = await clearHistory.boundingBox();
+      await segments.evaluate(list => { list.scrollTop = list.scrollHeight; });
+      assert.ok(await segments.evaluate(list => list.scrollTop > 0));
+      assert.deepEqual(await clearHistory.boundingBox(), clearPosition);
       await settings.close();
 
       checkpoint = "latched-microphone";

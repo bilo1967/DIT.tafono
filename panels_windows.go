@@ -15,7 +15,7 @@ func (s *WindowService) OpenPanel(name, state string) error {
 	var height int
 	switch name {
 	case "settings":
-		title, height = "Settings", 545
+		title, height = "Settings", 645
 	case "commands":
 		title, height = "Voice Commands", 460
 	case "history":
@@ -32,9 +32,13 @@ func (s *WindowService) OpenPanel(name, state string) error {
 	const width = 460
 	x, y := s.window.Position()
 	ownerWidth, ownerHeight := s.window.Size()
+	screen, _ := s.window.GetScreen()
+	if screen != nil {
+		height = min(height, screen.WorkArea.Height)
+	}
 	x += (ownerWidth - width) / 2
 	y += (ownerHeight - height) / 2
-	if screen, err := s.window.GetScreen(); err == nil && screen != nil {
+	if screen != nil {
 		work := screen.WorkArea
 		x = max(work.X, min(x, work.X+work.Width-width))
 		y = max(work.Y, min(y, work.Y+work.Height-height))
@@ -65,6 +69,7 @@ func (s *WindowService) OpenPanel(name, state string) error {
 			}
 		})
 	} else {
+		modal.SetSize(width, height)
 		modal.SetPosition(x, y)
 		modal.SetURL(url)
 	}

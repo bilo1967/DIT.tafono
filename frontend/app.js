@@ -41,7 +41,8 @@ let demo = !native && loadSetting("demo", true);
 let modelCatalog = [];
 let modelState = {revision: -1, selected: "", active: "", pending: "", installed: []};
 let modelStatus = "";
-let micStatus = "Microphone off";
+const idleMicStatus = "Press Ctrl+Win to activate the microphone.";
+let micStatus = idleMicStatus;
 let renderedModels = "";
 let hasProKey = false;
 let dictation;
@@ -317,7 +318,7 @@ function updateMicControls() {
     button.setAttribute("aria-label", label);
     button.title = label;
   });
-  displayStatus(active ? "Listening" : "Microphone off");
+  displayStatus(active ? "Listening" : idleMicStatus);
 }
 
 function timestamp() {
@@ -716,14 +717,30 @@ deviceSelect.onchange = async () => {
 modelLanguage.onchange = updateModelControls;
 $("#pro-key-form").onsubmit = async event => {
   event.preventDefault();
+  const status = $("#pro-key-status");
+  const key = proKey.value.trim();
+  if (!key) {
+    status.classList.add("error");
+    status.textContent = "Enter your Kroko Pro key.";
+    status.hidden = false;
+    return;
+  }
+  const save = event.currentTarget.querySelector("button");
+  save.disabled = true;
+  status.hidden = true;
   try {
-    await runtime.Call.ByName("main.ConfigService.SaveProKey", proKey.value);
+    await runtime.Call.ByName("main.ConfigService.SaveProKey", key);
     proKey.value = "";
     hasProKey = true;
     updateModelControls();
-    showNotice("Kroko Pro key saved.");
+    status.classList.remove("error");
+    status.textContent = "Kroko Pro key saved.";
   } catch (error) {
-    showNotice(String(error.message || error));
+    status.classList.add("error");
+    status.textContent = String(error.message || error);
+  } finally {
+    status.hidden = false;
+    save.disabled = false;
   }
 };
 document.addEventListener("keydown", event => {
