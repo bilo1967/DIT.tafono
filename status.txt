@@ -13,7 +13,15 @@ modali, che si possono chiudere lasciando aperta la finestra principale. Le pale
 Dettatura
 Il clic sul microfono avvia e termina la dettatura. Ctrl seguito da Win
 attiva il push-to-talk, che termina al rilascio di uno dei due tasti.
-La vista estesa mostra l'ultimo paragrafo e i risultati parziali.
+Lo stesso rilascio termina una dettatura avviata col mouse.
+In modalità compatta appare un riquadro di 98 px a scala 100%, in
+basso al centro del monitor dell'app di destinazione. È largo circa un
+terzo dell'area utile e resta sopra le altre finestre. Mostra lingua,
+cinque tacche audio, le ultime due righe e uno stato. Prima del testo
+mostra Listening..., e dopo lo stop Transcribing... fino alla fine
+dell'elaborazione. La vista estesa sale in primo piano con Ctrl+Win.
+Il riquadro e il riordino della finestra mantengono il focus dell'editor.
+Gli interim sono visibili durante l'acquisizione in entrambe le viste.
 Clipboard consente di copiare o eliminare singoli elementi e svuotare la
 cronologia della sessione. Al termine, il testo definitivo viene inserito
 nel controllo di origine se conserva il focus. Con il microfono avviato
@@ -57,6 +65,8 @@ Dove guardare
 - model_service.go: catalogo, stato, cancellazione e scelta del server.
 - kroko_models.go: catalogo, download e cache degli archivi.
 - kroko_runtime.go: processo residente e protocollo audio WebSocket.
+- overlay_windows.go e overlay_paint_windows.go: riquadro nativo e
+  gestione del primo piano senza attivazione.
 - destination_windows.go: associazione della dettatura al controllo
   Windows di origine e consegna del testo.
 - frontend/dictation.js, kroko-worklet.js e kroko-assembler.js: audio,
@@ -66,12 +76,13 @@ Dove guardare
 
 Verifiche
 La build Windows x64, i test Go e i test dell'interfaccia in Edge sono
-passati. I test coprono lo scorrimento dei comandi vocali e lo spinner
-dei modelli. Una prova Windows precedente ha verificato che il server
-Pro carica Italian Community 64-L senza chiave e completa due sessioni
-WebSocket sullo stesso processo. Restano da verificare su un desktop
-Windows la dettatura con microfono, l'inserimento nelle applicazioni e la
-chiusura delle finestre modali. Un modello Pro con chiave resta da provare.
+passati. Il test Win32 mostra e nasconde il riquadro di dettatura senza
+renderlo la finestra attiva. I test coprono anche i risultati interim e
+lo stop tramite Ctrl+Win dopo l'avvio del microfono con il mouse.
+Una prova precedente ha confermato il riuso dello stesso server Kroko
+per due sessioni Community. Restano da verificare su un desktop reale
+la resa grafica del riquadro durante la dettatura, l'inserimento nelle
+applicazioni e un modello Pro con chiave.
 
 Ultimo pacchetto verificato al momento della scrittura:
-https://github.com/bilo1967/DIT.tafono/actions/runs/46541320796/artifacts/15436956482
+https://github.com/bilo1967/DIT.tafono/actions/runs/46546774898/artifacts/15437454809
