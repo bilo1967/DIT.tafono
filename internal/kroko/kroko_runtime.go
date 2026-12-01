@@ -11,6 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/bilo1967/DIT.tafono/internal/config"
@@ -52,6 +54,24 @@ func startKrokoProcess(ctx context.Context, base string, model krokoModel, cfg K
 		args = append(args, "--key="+key)
 	}
 	if err := ctx.Err(); err != nil { return nil, err }
+	vocab := filepath.Join(base, "models", strings.TrimSuffix(model.ID, ".data")+".bpe.vocab")
+	if info, err := os.Stat(vocab); err == nil && info.Mode().IsRegular() {
+		service := config.ConfigService{}
+		hotwords, err := service.LoadHotWords()
+		if err != nil { return nil, err }
+		if strings.TrimSpace(hotwords.Text) != "" {
+			if err := hotwords.Validate(); err != nil { return nil, err }
+			file, err := os.CreateTemp(filepath.Dir(vocab), "hotwords-*.txt")
+			if err != nil { return nil, err }
+			defer os.Remove(file.Name())
+			_, writeErr := file.WriteString(hotwords.Text + "\n")
+			closeErr := file.Close()
+			if err := errors.Join(writeErr, closeErr); err != nil { return nil, err }
+			args = append(args, "--decoding-method=modified_beam_search", "--modeling-unit=bpe",
+				"--bpe-vocab="+vocab, "--hotwords-file="+file.Name(),
+				"--hotwords-score="+strconv.FormatFloat(hotwords.Boost, 'g', -1, 32))
+		}
+	}
 	command := exec.Command(binaryPath, args...)
 	command.Dir = filepath.Dir(binaryPath)
 	hideKrokoProConsole(command)

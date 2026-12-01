@@ -79,13 +79,27 @@
       <button type="button" class="secondary danger" id="clear-history">Clear Clipboard History</button>
     </div>
   </dialog>
-  <dialog id="commands" class="sheet" aria-labelledby="commands-title">
-    <div class="sheet-header drag"><h2 id="commands-title">Voice Commands</h2><button class="icon panel-close" type="button" data-dismiss aria-label="Close Voice Commands"><svg><use href="#i-close"/></svg></button></div>
-    <form id="command-form" class="sheet-content">
-      <p id="command-help">Use <code>\n</code> for a new line, <code>\t</code> for a tab, and <code>\\</code> for a backslash.</p>
-      <div class="command-head"><span>Spoken phrase</span><span>Replacement</span></div>
-      <div id="command-rows" class="command-rows"></div>
-      <button type="button" id="add-command" class="secondary">Add command</button>
+  <dialog id="commands" class="sheet" aria-labelledby="voice-commands-tab">
+    <div class="sheet-header drag">
+      <div class="command-tabs" role="tablist" aria-label="Speech settings">
+        <button id="voice-commands-tab" type="button" role="tab" aria-selected="true" aria-controls="voice-commands-pane">Voice Commands</button>
+        <button id="hotwords-tab" type="button" role="tab" aria-selected="false" aria-controls="hotwords-pane" tabindex="-1">Hot words</button>
+      </div>
+      <button class="icon panel-close" type="button" data-dismiss aria-label="Close Voice Commands"><svg><use href="#i-close"/></svg></button>
+    </div>
+    <form id="command-form" class="sheet-content" novalidate>
+      <div id="voice-commands-pane" class="command-pane" role="tabpanel" aria-labelledby="voice-commands-tab">
+        <p id="command-help">Use <code>\n</code> for a new line, <code>\t</code> for a tab, and <code>\\</code> for a backslash.</p>
+        <div class="command-head"><span>Spoken phrase</span><span>Replacement</span></div>
+        <div id="command-rows" class="command-rows"></div>
+        <button type="button" id="add-command" class="secondary">Add command</button>
+      </div>
+      <div id="hotwords-pane" class="command-pane" role="tabpanel" aria-labelledby="hotwords-tab" hidden>
+        <p id="hotwords-help">Enter one word or phrase per line. Add a boost after the phrase to override the default, for example <code>Gabriele Carioli :2.0</code>.</p>
+        <label class="field">Default boost<input id="hotwords-boost" type="number" step="any" min="0" required></label>
+        <label class="field hotwords-field">Words and phrases<textarea id="hotwords-text" aria-describedby="hotwords-help" spellcheck="false"></textarea></label>
+        <p>Changes apply when Kroko next loads a model with a matching BPE vocabulary. Restart the app to reload the current model.</p>
+      </div>
       <div class="sheet-actions"><button type="submit" class="primary">Save</button></div>
     </form>
   </dialog>
