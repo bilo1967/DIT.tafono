@@ -413,9 +413,24 @@ function beginDemo() {
   };
 }
 
-async function loadDevices() {
-  if (!navigator.mediaDevices?.enumerateDevices) return;
-  const devices = await navigator.mediaDevices.enumerateDevices();
+async function loadDevices(requestAccess = false) {
+  const media = navigator.mediaDevices;
+  if (!media?.enumerateDevices) return;
+  let devices = await media.enumerateDevices();
+  const hasNamedMicrophone = devices.some(input => input.kind === "audioinput" &&
+    input.label && input.deviceId && !["default", "communications"].includes(input.deviceId));
+  if (requestAccess && !hasNamedMicrophone) {
+    let stream;
+    try {
+      // WebView2 can hide individual microphones until this document accesses audio.
+      stream = await media.getUserMedia({audio: true});
+      devices = await media.enumerateDevices();
+    } catch {
+      // Keep the initial list if Windows denies access or no microphone is available.
+    } finally {
+      stream?.getTracks().forEach(track => track.stop());
+    }
+  }
   deviceSelect.length = 1;
   for (const input of devices.filter(input => input.kind === "audioinput" && input.deviceId && input.deviceId !== "default")) {
     deviceSelect.add(new Option(input.label || "Microphone " + deviceSelect.length, input.deviceId));
@@ -488,7 +503,7 @@ function syncMic() {
       runEntries = [];
       lastText = "";
       showDictationText();
-      dictation.start(deviceSelect.value);
+      dictation.start(device);
     } else {
       capturePhase = "transcribing";
       captureLevels = [0, 0, 0, 0, 0];
@@ -606,7 +621,7 @@ function preparePanel(dialog) {
     commands.forEach(([phrase, output]) => addCommandRow(phrase, output));
   }
   if (dialog.id === "settings") {
-    loadDevices().catch(() => {});
+    loadDevices(externalPanel === "settings").catch(() => {});
     updateModelControls();
   }
   dialog.append($("#notice"));
@@ -808,7 +823,7 @@ if (externalPanel) {
   demoCheck.checked = demo;
   $("#sample-mark").hidden = !demo;
   showText(demo ? lastText : "Ready to dictate.");
-  loadDevices().catch(() => {});
+  if (!native) loadDevices().catch(() => {});
   if (native) {
     try {
       runtime = await import("/wails/runtime.js");
@@ -859,7 +874,6 @@ if (externalPanel) {
       if (config[0].status === "fulfilled") {
         applyPalette(config[0].value.palette);
         device = config[0].value.microphone;
-        await loadDevices().catch(() => {});
       }
       if (config[1].status === "fulfilled") commands = config[1].value.map(({t, r}) => [t, r]);
       if (config.some(result => result.status === "rejected")) showNotice("Some portable settings could not be loaded.");
@@ -867,9 +881,6 @@ if (externalPanel) {
       runtime.Events.On("taf:hotkey-error", () => showNotice("Global shortcut is unavailable."));
       runtime.Events.On("taf:panel-change", event => {
         const {action, value} = JSON.parse(event.data);
-        if (action === "device" && ![...deviceSelect.options].some(option => option.value === value)) {
-          deviceSelect.add(new Option("Selected microphone", value));
-        }
         applyPanelChange(action, value);
       });
       runtime.Events.On("taf:panel-closed", () => resetPanelTrigger());

@@ -116,6 +116,23 @@ async function main() {
       checkpoint = "model-selector";
       const settings = await context.newPage();
       await settings.setViewportSize({width: 460, height: 645});
+      await settings.addInitScript(() => {
+        let microphoneOpen = false;
+        const defaultInput = {kind: "audioinput", deviceId: "default", label: ""};
+        navigator.mediaDevices.enumerateDevices = async () => microphoneOpen ? [
+          defaultInput,
+          {kind: "audioinput", deviceId: "built-in", label: "Built-in Microphone"},
+          {kind: "audioinput", deviceId: "usb", label: "USB Microphone"}
+        ] : [defaultInput];
+        navigator.mediaDevices.getUserMedia = async constraints => {
+          if (!constraints.audio || constraints.video) throw Error("Unexpected media request");
+          microphoneOpen = true;
+          return {getTracks: () => [{stop() {
+            microphoneOpen = false;
+            document.documentElement.dataset.testMicrophoneStopped = "true";
+          }}]};
+        };
+      });
       await settings.route("http://wails.localhost/**", async route => {
         const {pathname} = new URL(route.request().url());
         if (pathname === "/wails/runtime.js") {
@@ -130,7 +147,7 @@ async function main() {
             export const Call = {async ByName(name, id) {
               switch (name.split(".").at(-1)) {
                 case "PanelState": return JSON.stringify({
-                  demo: false, device: "", commands: [], historyVersion: 0, palette: "blu",
+                  demo: false, device: "usb", commands: [], historyVersion: 0, palette: "blu",
                   history: Array.from({length: 35}, (_, id) => ({id, text: "Segment " + id, time: "10:42"}))
                 });
                 case "SaveProKey":
@@ -156,7 +173,16 @@ async function main() {
         const body = await fs.readFile(path.join(__dirname, "..", "frontend", name), "utf8");
         await route.fulfill({contentType, body});
       });
+      checkpoint = "microphone-list-before-dictation";
       await settings.goto("http://wails.localhost/?panel=settings");
+      const microphones = settings.getByRole("combobox", {name: "Microphone", exact: true});
+      await microphones.locator('option[value="usb"]').waitFor({state: "attached"});
+      assert.deepEqual(await microphones.locator("option").allTextContents(), [
+        "Default microphone", "Built-in Microphone", "USB Microphone"
+      ]);
+      assert.equal(await microphones.inputValue(), "usb");
+      assert.equal(await settings.locator("html").getAttribute("data-test-microphone-stopped"), "true");
+      checkpoint = "model-selector";
       await settings.getByRole("button", {name: "Active Community 64-L"}).waitFor();
       await settings.getByText("Build 123", {exact: true}).waitFor();
       await settings.getByRole("combobox", {name: "Recognition language"}).selectOption("English");

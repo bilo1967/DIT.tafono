@@ -91,10 +91,18 @@ export function createDictation({openStream, getCommands, onStatus, onReady = ()
 
   async function capture(current, device) {
     try {
-      const microphone = await navigator.mediaDevices.getUserMedia({audio: {
-        ...(device ? {deviceId: {exact: device}} : {}),
-        echoCancellation: false, noiseSuppression: false, autoGainControl: false
-      }, video: false});
+      const audio = {echoCancellation: false, noiseSuppression: false, autoGainControl: false};
+      const media = navigator.mediaDevices;
+      let microphone;
+      try {
+        microphone = await media.getUserMedia({
+          audio: device ? {...audio, deviceId: {exact: device}} : audio
+        });
+      } catch (error) {
+        if (session !== current || current.stopping) return;
+        if (!device || !["OverconstrainedError", "NotFoundError"].includes(error.name)) throw error;
+        microphone = await media.getUserMedia({audio});
+      }
       if (session !== current || current.stopping) {
         microphone.getTracks().forEach(track => track.stop());
         return;

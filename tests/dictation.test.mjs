@@ -4,9 +4,14 @@ import { createDictation } from "../frontend/dictation.js";
 
 test("buffers audio while loading, drains the recorder and accepts the last final", async t => {
   const microphone = {getTracks: () => [{stop() {}}]};
+  const microphoneRequests = [];
   Object.defineProperty(globalThis, "navigator", {
     configurable: true,
-    value: {mediaDevices: {getUserMedia: async () => microphone}}
+    value: {mediaDevices: {getUserMedia: async ({audio}) => {
+      microphoneRequests.push(audio.deviceId);
+      if (audio.deviceId) throw new DOMException("Device disconnected", "OverconstrainedError");
+      return microphone;
+    }}}
   });
   let worklet;
   const node = () => ({connect: other => other, disconnect() {}});
@@ -44,9 +49,10 @@ test("buffers audio while loading, drains the recorder and accepts the last fina
     onLevel() {},
     onEnd: (error, text) => endings.push({error, text})
   });
-  assert.equal(session.start(""), true);
+  assert.equal(session.start("usb"), true);
   assert.equal(session.start(""), false);
   await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(microphoneRequests, [{exact: "usb"}, undefined]);
   worklet.port.onmessage({data: new Uint8Array([5, 6]).buffer});
   assert.deepEqual(writes, []);
   session.stop();
