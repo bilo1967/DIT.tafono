@@ -15,14 +15,6 @@ On a fresh installation DIT.tafono Portable downloads Italian Community 64-L on 
 
 To adjust all microphone activity meters, close the app, edit `"meterGain": 4` in `config/preferences.json`, then reopen it. Use a positive number. Higher values make quiet speech more visible. The setting affects the display only.
 
-### Experimental hot words
-
-Open **Voice Commands**, then **Hot words**. Enter one phrase per line and optionally append a boost, such as `Università di Bologna :2.5`. Lines without a boost use **Default boost**. **Save** stores the list in `config/hotwords.json`.
-
-For a BPE model, place its matching SentencePiece vocabulary next to the model, with the same base filename and the suffix `.bpe.vocab`. For example, use `models/Kroko-IT-Community-64-L-Streaming-001.bpe.vocab` for the default Italian model. Sherpa documents how to export the vocabulary when you have the matching `bpe.model`. The portable package does not provide these vocabularies. [Sherpa hot words documentation](https://k2-fsa.github.io/sherpa/onnx/hotwords/index.html)
-
-The next model load picks up the changes. Restart the app to reload the current model. If the list is empty or the active model has no matching vocabulary file, Kroko uses its standard decoding settings.
-
 | Path | Contents |
 | --- | --- |
 | `config/` | Portable preferences, voice commands, Kroko settings and optional Pro key |
