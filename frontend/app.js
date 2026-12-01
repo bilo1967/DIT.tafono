@@ -79,7 +79,10 @@ let noticeTimer;
 let activityTimer;
 let phraseTimer;
 
-const bars = $$("[data-meter]").map(meter => Array.from({length: 24}, () => meter.appendChild(document.createElement("i"))));
+const meters = $$("[data-meter]").map(meter => ({
+  bars: Array.from({length: 24}, () => meter.appendChild(document.createElement("i"))),
+  sensitivity: meter.closest("#compact") ? 1.2 : 1
+}));
 const deviceSelect = $("#device");
 const demoCheck = $("#demo-audio");
 const modelLanguage = $("#kroko-language");
@@ -297,8 +300,8 @@ function pulse(level, elapsed) {
     captureLevels = [...captureLevels.slice(1), level];
     publishCaptureOverlay();
   }
-  bars.forEach(group => group.forEach((bar, i) => {
-    const shaped = level * (0.25 + 0.75 * Math.abs(Math.sin(i * 0.61 + elapsed * 8)));
+  meters.forEach(({bars, sensitivity}) => bars.forEach((bar, i) => {
+    const shaped = Math.min(1, level * sensitivity * (0.25 + 0.75 * Math.abs(Math.sin(i * 0.61 + elapsed * 8))));
     const height = 3 + Math.round(13 * shaped);
     bar.style.setProperty("--h", height + "px");
     bar.classList.toggle("on", height > 4);

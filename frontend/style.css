@@ -286,7 +286,7 @@ html[data-layout="compact"] #notice { bottom: 3px; font-size: 10px; }
 }
 .browser .preview-tools { display: flex; gap: 8px; align-items: center; color: #47504a; font-size: 12px; font-weight: 650; }
 .browser .shell { border-radius: 15px; width: min(550px, calc(100vw - 24px)); height: min(600px, calc(100dvh - 65px)); box-shadow: 0 14px 40px #26362b2b; }
-html[data-layout="compact"] .browser .shell { width: min(428px, calc(100vw - 24px)); height: 66px; border-radius: 100vmax; }
+html[data-layout="compact"] .browser .shell { width: min(448px, calc(100vw - 24px)); height: 66px; border-radius: 100vmax; }
 
 @media (prefers-reduced-motion: reduce) {
   .cursor, .meter > i { animation: none; transition: none; }
