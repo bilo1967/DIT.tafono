@@ -1,93 +1,116 @@
-DIT.tafono Portable — stato del ramo main
-Data: 1 dicembre 2026
+DIT.tafono Portable — contesto per riprendere il lavoro
+Aggiornato il 1 dicembre 2026
 
-Scopo
-DIT.tafono Portable è un'app di dettatura locale per Windows x64, basata sulla
-pipeline Kroko e sui comandi vocali di LS.DIT. La GUI Wails 3 è in
-inglese. La barra compatta resta in primo piano e si può espandere per
-vedere l'ultimo paragrafo. La barra è larga 428 px e la vista estesa
-550 px. Settings, Voice Commands e Clipboard si aprono in finestre
-modali, che si possono chiudere lasciando aperta la finestra principale. Le palette sono Ochre, Green e Blue. L'icona Windows
-è il fumetto crema con forma d'onda su fondo ocra.
+Repository: https://github.com/bilo1967/DIT.tafono
+Ramo: main. Ultimo commit applicativo verificato: ef47023d, Build 18.
+Progetto di origine della pipeline ASR: https://github.com/bilo1967/LS.DIT
+Il nome DIT.tafono Portable distingue l'app desktop dalla versione web.
 
-Dettatura
-Il clic sul microfono avvia e termina la dettatura. Ctrl seguito da Win
-attiva il push-to-talk, che termina al rilascio di uno dei due tasti.
-Lo stesso rilascio termina una dettatura avviata col mouse.
-In modalità compatta appare un riquadro di 98 px a scala 100%, in
-basso al centro del monitor dell'app di destinazione. È largo circa un
-terzo dell'area utile e resta sopra le altre finestre. Mostra lingua,
-cinque tacche audio, le ultime due righe e uno stato. Prima del testo
-mostra Listening..., e dopo lo stop Transcribing... fino alla fine
-dell'elaborazione. La vista estesa sale in primo piano con Ctrl+Win.
-Il riquadro e il riordino della finestra mantengono il focus dell'editor.
-Gli interim sono visibili durante l'acquisizione in entrambe le viste.
-Clipboard consente di copiare o eliminare singoli elementi e svuotare la
-cronologia della sessione. Al termine, il testo definitivo viene inserito
-nel controllo di origine se conserva il focus. Con il microfono avviato
-tramite clic, DIT.tafono può ridare il focus all'ultima finestra esterna.
-La cronologia conserva comunque il testo. I comandi vocali predefiniti
-sono in italiano e sono modificabili in una lista scorrevole.
-La ricomposizione dei segmenti conserva gli spazi nativi di Kroko.
+Scopo e interfaccia
+App portable di dettatura locale per Windows x64, scritta in Go 1.26
+con Wails 3 e WebView2. Interfaccia in inglese. La barra compatta
+(428 px) resta in primo piano e si può espandere nella vista da 550 px,
+con l'ultimo paragrafo acquisito. Finestra senza caption di sistema,
+angoli stondati, palette Ochre, Green e Blue. Icona attuale: fumetto
+crema con forma d'onda su fondo ocra. Settings, Voice Commands e
+Clipboard sono finestre modali. Chiuderle lascia aperta la finestra
+principale. Le liste di comandi e segmenti sono scorrevoli.
+
+Dettatura e destinazione
+Tenere premuto Ctrl e poi Win per dettare. Il rilascio di uno qualsiasi
+dei due tasti termina l'acquisizione. Un clic sul microfono lascia
+l'acquisizione attiva fino a un secondo clic o al rilascio di Ctrl+Win.
+Con la barra compatta, durante l'acquisizione appare un riquadro di
+98 px a scala 100%, in basso al centro del monitor dell'app di
+destinazione, largo circa un terzo dell'area utile. Mostra lingua,
+cinque tacche audio, al massimo due righe di testo e uno stato.
+Prima del testo mostra Listening... e dopo lo stop Transcribing...
+La vista estesa sale in primo piano con Ctrl+Win. Entrambe mostrano
+risultati interim e mantengono il focus dell'app di destinazione.
+Il testo definitivo viene inserito nel controllo che aveva il focus,
+se è ancora disponibile. Dopo un clic sul microfono l'app può
+ripristinare il focus dell'ultima finestra esterna. Il testo rimane
+disponibile in Clipboard, dove i segmenti della sessione si possono
+copiare o eliminare singolarmente oppure svuotare tutti insieme.
+Il primo test di inserimento è stato provato dall'utente in Word,
+Writer e Notepad++.
+
+Microfono e comandi vocali
+Settings elenca i microfoni alla prima apertura. Se WebView2 non
+mostra i dispositivi individuali, apre brevemente uno stream audio
+per leggerne i nomi e lo rilascia subito. La dettatura usa il
+dispositivo salvato. Se è scollegato, prova quello predefinito.
+I comandi predefiniti sono in italiano. In Voice Commands il campo
+Replacement interpreta \n come a capo, \\ come backslash e \t come
+tabulazione. Il JSON conserva i caratteri risultanti, ad esempio
+"\n" e "\\". L'editor mostra di nuovo gli escape alla riapertura.
+Se una vecchia voce mostra \\n ma deve andare a capo, correggerla in
+\n e salvarla. Una sequenza letterale resta valida. La ricomposizione
+conserva gli spazi nativi dei segmenti Kroko e aggiorna la punteggiatura
+quando arrivano i segmenti successivi.
 
 Kroko e modelli
-Community e Pro usano lo stesso server WebSocket locale in kroko-pro/,
-in ascolto soltanto su 127.0.0.1. Ogni dettatura apre una connessione
-separata. Il modello attivo rimane caricato nello stesso processo tra le
-sessioni. Il cambio di modello lascia terminare la dettatura in corso
-prima di sostituire il server. L’attivazione avviene quando il nuovo server risponde.
+Community e Pro usano lo stesso server WebSocket locale Kroko Pro
+1.12.9, fornito da LS.DIT e vincolato a 127.0.0.1. Ogni dettatura apre
+una connessione separata. Il modello attivo resta caricato nello stesso
+processo fra le dettature. Un cambio di modello lascia terminare
+l'acquisizione in corso e si completa quando il nuovo server risponde.
+Al primo avvio viene scaricato Italian Community 64-L. Ai lanci
+successivi si carica l'ultimo modello attivato. Settings filtra per
+lingua: Download scarica e attiva, Use attiva dalla cache, Cancel
+interrompe la preparazione. Il progresso è nella barra di stato e uno
+spinner indica il modello in preparazione in Settings. I modelli Pro
+richiedono la chiave, da inserire e salvare con Save key in Settings.
+Il catalogo include IT, EN, ES, DE, FR, PT, JP, BG, PL e SV, con 12 Pro e
+13 Community. Per JP, BG e PL sono presenti solo Pro. Lo svedese
+Community è 64-L. Le varianti Pro 001 e 002 hanno voci separate.
+Riferimenti: https://docs.kroko.ai/languages/
+             https://huggingface.co/Banafo/Kroko-ASR/tree/main
 
-Alla prima apertura viene scaricato Italian Community 64-L. Ai lanci
-successivi si carica il modello dell'ultima selezione completata.
-Settings filtra per lingua. Download scarica e attiva, Use attiva dalla
-cache e Cancel annulla la preparazione in corso. Il progresso compare
-nella barra di stato. Uno spinner mostra la preparazione in Settings. I Pro richiedono una chiave, i Community no.
-
-Catalogo attuale: IT, EN, ES, DE, FR, PT, JP, BG, PL e SV. Sono presenti 12
-Pro e 13 Community. Per JP, BG e PL nel catalogo corrente ci sono solo
-Pro. Per SV il Community disponibile è 64-L. Le versioni Pro 001 e 002
-sono voci distinte dove sono disponibili.
-Fonti: https://docs.kroko.ai/languages/
-       https://huggingface.co/Banafo/Kroko-ASR/tree/main
-
-Pacchetto portable
+Pacchetto e build
 Estrarre tutto in una cartella scrivibile e avviare DIT.tafono.exe.
-config/ contiene preferenze, comandi vocali, impostazioni Kroko,
-l'eventuale chiave Pro e i dati locali di WebView2.
-models/ contiene i modelli .data, scaricati su richiesta. Gli archivi
-Community vengono verificati tramite SHA-256 prima di entrare in cache.
-Le build precedenti estraevano i Community: questa versione scarica
-nuovamente l'archivio originale una sola volta. Può riusare l'archivio
-Italian Pro già scaricato. kroko-pro/ contiene il server e le sue DLL.
-Il pacchetto non contiene modelli né chiavi. Serve il runtime WebView2.
+config/ contiene preferenze, voice-commands.json, impostazioni Kroko,
+eventuale chiave Pro e profilo WebView2. models/ contiene gli archivi
+.data scaricati su richiesta. Gli archivi Community vengono verificati
+con SHA-256 prima di entrare in cache. Il formato attuale richiede un
+riscaricamento una tantum dei Community che le vecchie build estraevano.
+L'archivio Italian Pro di versioni precedenti può essere riutilizzato.
+kroko-pro/ contiene il server e le DLL. I modelli e le chiavi si
+aggiungono al bisogno. È richiesto WebView2 Runtime.
+Dalla Build 15 lo ZIP omette l'installer Visual C++ Redistributable
+per ridurre il download da GitHub. Se il runtime compatibile manca,
+l'installer x64 è disponibile da Microsoft: https://aka.ms/vc14/vc_redist.x64.exe
+Build manuale da PowerShell 7 su Windows x64:
+  ./scripts/build-windows.ps1 -BuildNumber 0
+GitHub Actions usa il numero del workflow. Compare in piccolo in
+Settings e nelle risorse versione di DIT.tafono.exe. Metadati Windows:
+Gabriele Carioli, DIT - University of Bologna, English.
 
-Dove guardare
-- cmd/dit-tafono/: punti di ingresso per app e test di inserimento.
-- internal/desktop/: integrazione Wails, finestre, scorciatoia e
-  inserimento del testo specifici per Windows.
-- internal/kroko/: catalogo, download, cache, modello residente e
-  protocollo audio WebSocket. Il nome del binario dipende dalla piattaforma.
+Mappa del codice
+- cmd/dit-tafono/: ingresso dell'app e test originale di inserimento.
+- internal/desktop/: Wails, dialog, overlay, hotkey, focus e inserimento Win32.
+- internal/kroko/: catalogo e cache, server residente e protocollo audio.
 - internal/config/: impostazioni portable, comandi vocali e chiave Pro.
-- frontend/: interfaccia incorporata, acquisizione audio e ricomposizione.
-- scripts/build-windows.ps1 e winres/: compilazione e risorse Windows.
-- .github/workflows/windows.yml: test e creazione del pacchetto x64.
-- README.md: istruzioni di compilazione e di avvio.
+- frontend/: UI incorporata, acquisizione audio, interim e ricomposizione.
+- tests/: test del frontend e verifica dell'interfaccia in Edge.
+- scripts/build-windows.ps1, winres/, .github/workflows/windows.yml:
+  build, risorse Windows, test e pacchetto. README.md: istruzioni d'uso.
 
-Numero di build
-Il workflow passa il suo numero di esecuzione allo script di build.
-Il numero compare in piccolo in Settings ed entra nella risorsa versione
-dell'eseguibile. Il nome prodotto è DIT.tafono Portable. Autore:
-Gabriele Carioli. Organizzazione: DIT - University of Bologna.
-Lingua: English. Il nome del file di avvio è DIT.tafono.exe.
+Verificato e da verificare
+Build 18: test Go, test JavaScript e verifica UI in Edge passati, come
+la verifica delle risorse versione di Windows. Il test Edge simula il
+bridge Wails e i microfoni. Copre la lista prima della prima dettatura,
+il salvataggio dei comandi e la riapertura dell'editor. I test
+dell'assemblatore coprono a capo, backslash ed escape letterale.
+Build 15: smoke test del server Kroko reale passato con Community,
+incluso il riuso dello stesso processo fra due sessioni.
+Da verificare su un desktop Windows reale: la lista dei microfoni alla
+prima apertura, il salvataggio degli escape nell'app compilata e la
+dettatura con chiave Pro fino all'inserimento nell'app di destinazione.
+Il riordino del codice separa la logica riutilizzabile dalle parti
+Windows. Il porting macOS resta da fare. Da verificare per macOS:
+runtime Kroko distribuibile, overlay, scorciatoia globale, focus e
+inserimento del testo nelle altre applicazioni.
 
-Verifiche
-Build 14, Windows x64. Test Go e test dell'interfaccia in Edge passati.
-Il workflow ha verificato le proprietà versione dell'eseguibile.
-Il test Edge verifica la comparsa del numero nel pannello Settings.
-Una prova precedente ha confermato il riuso dello stesso server Kroko
-per due sessioni Community. Restano da verificare su un desktop reale
-la dettatura e l'inserimento nelle applicazioni con un modello Pro.
-La separazione dei pacchetti prepara il porting, che resta da fare.
-
-Ultimo pacchetto verificato al momento della scrittura:
-https://github.com/bilo1967/DIT.tafono/actions/runs/46602763683/artifacts/15463664986
+Ultimo pacchetto Windows x64 verificato — Build 18 (13,8 MB):
+https://github.com/bilo1967/DIT.tafono/actions/runs/46622616313/artifacts/15474070727
