@@ -38,6 +38,14 @@ jobs:
           New-Item -ItemType Directory -Force dist/kroko-pro, dist/config, dist/models | Out-Null
           tar -xzf $archive -C dist/kroko-pro
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Windows can use the installed Visual C++ runtime. The optional
+          # Microsoft installer is available separately from the README.
+          $redist = 'dist/kroko-pro/vc_redist.x64.exe'
+          if (Test-Path $redist -PathType Leaf) {
+            $bytes = (Get-Item $redist).Length
+            Remove-Item -LiteralPath $redist
+            Write-Host "Omitted standalone Visual C++ installer ($bytes bytes)"
+          }
           foreach ($file in 'kroko-onnx-online-websocket-server.exe', 'libssl-3-x64.dll', 'libcrypto-3-x64.dll') {
             if (!(Test-Path (Join-Path dist/kroko-pro $file))) { throw "Missing Kroko Pro runtime file: $file" }
           }

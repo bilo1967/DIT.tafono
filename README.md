@@ -22,6 +22,8 @@ On a fresh installation DIT.tafono Portable downloads Italian Community 64-L on 
 
 Earlier Community builds cached extracted files. This version downloads the original archive once for the shared server. It can reuse the Italian Pro archive from earlier versions. Windows WebView2 Runtime is required.
 
+If the local Kroko server cannot start because the Visual C++ runtime is missing, install the [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vc14/vc_redist.x64.exe), then restart DIT.tafono Portable. Windows uses an existing compatible installation when available.
+
 ## Go source layout
 
 - `cmd/dit-tafono/` contains the executable entry points.
