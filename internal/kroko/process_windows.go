@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package kroko
 
 import (
  "os/exec"
@@ -9,6 +9,8 @@ import (
 
 // The Kroko Pro server is a console application. Launch it without creating
 // a visible command prompt from the SA.DIT graphical application.
+const krokoServerName = "kroko-onnx-online-websocket-server.exe"
+
 func hideKrokoProConsole(cmd *exec.Cmd) {
  cmd.SysProcAttr = &syscall.SysProcAttr{
   HideWindow: true,

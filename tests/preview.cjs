@@ -109,8 +109,8 @@ async function main() {
       await page.getByRole("button", {name: "Collapse to bar"}).click();
       assert.ok(await page.locator("#compact").isVisible());
       await page.getByRole("button", {name: "Expand"}).click();
-      await page.getByRole("button", {name: "Close DIT.tafono"}).click();
-      await page.getByRole("button", {name: "Reopen DIT.tafono"}).click();
+      await page.getByRole("button", {name: "Close DIT.tafono Portable"}).click();
+      await page.getByRole("button", {name: "Reopen DIT.tafono Portable"}).click();
       assert.ok(await page.locator("#full").isVisible());
       assert.deepEqual(errors, []);
       checkpoint = "model-selector";
@@ -136,6 +136,9 @@ async function main() {
                 case "SaveProKey":
                   if (id !== "A".repeat(64)) throw Error("Unexpected key");
                   return;
+                case "BuildNumber":
+                  if (name !== "github.com/bilo1967/DIT.tafono/internal/desktop.WindowService.BuildNumber") throw Error(name);
+                  return "123";
                 case "HasProKey": return false;
                 case "Catalog": return catalog;
                 case "State": return {...state};
@@ -155,6 +158,7 @@ async function main() {
       });
       await settings.goto("http://wails.localhost/?panel=settings");
       await settings.getByRole("button", {name: "Active Community 64-L"}).waitFor();
+      await settings.getByText("Build 123", {exact: true}).waitFor();
       await settings.getByRole("combobox", {name: "Recognition language"}).selectOption("English");
       assert.equal(await settings.getByRole("button", {name: "Active Community 64-L"}).count(), 0);
       await settings.getByRole("button", {name: "Download Pro 32-L · 002"}).click();
@@ -176,6 +180,7 @@ async function main() {
       await settings.setViewportSize({width: 460, height: 480});
       await settings.goto("http://wails.localhost/?panel=history");
       const segments = settings.locator("#segments");
+      assert.equal(await settings.locator("#settings-build").isVisible(), false);
       await segments.getByText("Segment 34", {exact: true}).waitFor();
       assert.ok(await segments.evaluate(list => list.scrollHeight > list.clientHeight));
       const clearHistory = settings.getByRole("button", {name: "Clear Clipboard History"});

@@ -1,4 +1,4 @@
-package main
+package kroko
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/bilo1967/DIT.tafono/internal/config"
 	"github.com/gorilla/websocket"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -37,7 +38,7 @@ func (p *krokoProcess) connect(ctx context.Context) (*websocket.Conn, error) {
 }
 
 func startKrokoProcess(ctx context.Context, base string, model krokoModel, cfg KrokoConfig) (*krokoProcess, error) {
-	binaryPath := filepath.Join(base, "kroko-pro", "kroko-onnx-online-websocket-server.exe")
+	binaryPath := filepath.Join(base, "kroko-pro", krokoServerName)
 	if _, err := os.Stat(binaryPath); err != nil { return nil, fmt.Errorf("local Kroko runtime: %w", err) }
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil { return nil, err }
@@ -46,7 +47,7 @@ func startKrokoProcess(ctx context.Context, base string, model krokoModel, cfg K
 	args := []string{fmt.Sprintf("--port=%d", port), "--model=" + model.path(base)}
 	args = append(args, krokoProEndpointArgs(cfg)...)
 	if model.Pro {
-		key, err := readKrokoProKey()
+		key, err := config.ReadKrokoProKey()
 		if err != nil { return nil, err }
 		args = append(args, "--key="+key)
 	}

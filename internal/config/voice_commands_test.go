@@ -1,4 +1,4 @@
-package main
+package config
 import "testing"
 func TestDITTafonoDefaultVoiceCommands(t *testing.T) {
  commands := defaultVoiceCommands()

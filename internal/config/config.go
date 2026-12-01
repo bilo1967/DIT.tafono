@@ -1,4 +1,4 @@
-package main
+package config
 
 import (
  "encoding/json"
@@ -26,7 +26,7 @@ func (*ConfigService) LoadPreferences() (Preferences,error) {
  preferencesMu.Lock()
  defer preferencesMu.Unlock()
  prefs:=defaultPreferences()
- err:=readJSON("preferences.json",&prefs)
+ err:=ReadJSON("preferences.json",&prefs)
  return prefs,err
 }
 
@@ -34,7 +34,7 @@ func (*ConfigService) SavePreference(field, value string) error {
  preferencesMu.Lock()
  defer preferencesMu.Unlock()
  prefs:=defaultPreferences()
- if err:=readJSON("preferences.json",&prefs);err!=nil{return err}
+ if err:=ReadJSON("preferences.json",&prefs);err!=nil{return err}
  switch field {
  case "palette":
   switch value {
@@ -48,7 +48,7 @@ func (*ConfigService) SavePreference(field, value string) error {
  default:
   return errors.New("unknown preference")
  }
- return saveJSON("preferences.json",prefs)
+ return SaveJSON("preferences.json",prefs)
 }
 
 func portableConfigPath(executableDir, file string) (string, error) {
@@ -60,15 +60,15 @@ func portableConfigPath(executableDir, file string) (string, error) {
  }
 }
 
-func configPath(file string) (string, error) {
+func Path(file string) (string, error) {
  executable, err := os.Executable()
  if err != nil { return "", err }
  return portableConfigPath(filepath.Dir(executable), file)
 }
 
-// ensurePortableConfig writes only missing files; an existing (even malformed)
+// Ensure writes only missing files; an existing (even malformed)
 // configuration is never overwritten. Configuration failures are fatal on start.
-func ensurePortableConfig() error {
+func Ensure() error {
  executable, err := os.Executable()
  if err != nil {return err}
  if err := os.MkdirAll(filepath.Join(filepath.Dir(executable),"models"),0700); err != nil {return err}
@@ -79,25 +79,30 @@ func ensurePortableConfig() error {
  }{
   {"preferences.json", defaultPreferences()},
   {"voice-commands.json", defaultVoiceCommands()},
-  {"kroko.json", defaultKrokoConfig()},
  } {
-  path, err := configPath(item.file)
-  if err != nil { return err }
-  info, err := os.Stat(path)
-  if err == nil {
-   if info.IsDir() { return fmt.Errorf("%s is a directory", path) }
-   continue
-  }
-  if !errors.Is(err, os.ErrNotExist) { return err }
-  if err := saveJSON(item.file, item.value); err != nil {
-   return fmt.Errorf("cannot initialize %s: %w", path, err)
-  }
+  if err := EnsureFile(item.file, item.value); err != nil { return err }
  }
  return nil
 }
 
-func readJSON(file string, value any) error {
-	path, err := configPath(file)
+// EnsureFile initializes a configuration file on first use.
+func EnsureFile(file string, value any) error {
+ path, err := Path(file)
+ if err != nil { return err }
+ info, err := os.Stat(path)
+ if err == nil {
+  if info.IsDir() { return fmt.Errorf("%s is a directory", path) }
+  return nil
+ }
+ if !errors.Is(err, os.ErrNotExist) { return err }
+ if err := SaveJSON(file, value); err != nil {
+  return fmt.Errorf("cannot initialize %s: %w", path, err)
+ }
+ return nil
+}
+
+func ReadJSON(file string, value any) error {
+	path, err := Path(file)
 	if err != nil { return err }
 	data, err := os.ReadFile(path)
 	if err != nil { return err }
@@ -105,8 +110,8 @@ func readJSON(file string, value any) error {
 	return nil
 }
 
-func saveJSON(file string, value any) error {
-	path, err := configPath(file)
+func SaveJSON(file string, value any) error {
+	path, err := Path(file)
 	if err != nil { return err }
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil { return err }

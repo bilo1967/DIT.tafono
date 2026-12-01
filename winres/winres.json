@@ -1,7 +1,37 @@
 {
   "RT_GROUP_ICON": {
     "#3": {
-      "0000": ["icon.png", "icon48.png", "icon32.png", "icon16.png"]
+      "0000": [
+        "icon.png",
+        "icon48.png",
+        "icon32.png",
+        "icon16.png"
+      ]
+    }
+  },
+  "RT_VERSION": {
+    "#1": {
+      "0000": {
+        "fixed": {
+          "file_version": "0.0.0.0",
+          "product_version": "0.0.0.0"
+        },
+        "info": {
+          "0409": {
+            "ProductName": "DIT.tafono Portable",
+            "FileDescription": "DIT.tafono Portable",
+            "InternalName": "DIT.tafono",
+            "OriginalFilename": "DIT.tafono.exe",
+            "FileVersion": "0.0.0.0",
+            "ProductVersion": "0.0.0.0",
+            "Build": "0",
+            "Author": "Gabriele Carioli",
+            "Comments": "Author: Gabriele Carioli",
+            "CompanyName": "DIT - University of Bologna",
+            "Language": "English"
+          }
+        }
+      }
     }
   }
 }

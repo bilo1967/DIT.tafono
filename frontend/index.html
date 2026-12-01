@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <title>DIT.tafono</title>
+  <title>DIT.tafono Portable</title>
   <link rel="stylesheet" href="style.css">
   <script type="module" src="app.js"></script>
 </head>
@@ -27,7 +27,7 @@
   </aside>
 
   <main id="shell" class="shell">
-    <section id="compact" class="compact" aria-label="DIT.tafono, compact window" hidden>
+    <section id="compact" class="compact" aria-label="DIT.tafono Portable, compact window" hidden>
       <button type="button" class="mic" data-mic aria-label="Start dictation" title="Start dictation" aria-pressed="false"><svg><use href="#i-mic"/></svg></button>
       <div class="compact-readout drag">
         <span class="compact-status" data-status>Press Ctrl+Win to activate the microphone.</span>
@@ -35,18 +35,18 @@
       </div>
       <div class="compact-actions">
         <button type="button" class="icon" data-layout="full" aria-label="Expand" title="Expand"><svg><use href="#i-expand"/></svg></button>
-        <button type="button" class="icon close" data-quit aria-label="Close DIT.tafono" title="Close"><svg><use href="#i-close"/></svg></button>
+        <button type="button" class="icon close" data-quit aria-label="Close DIT.tafono Portable" title="Close"><svg><use href="#i-close"/></svg></button>
       </div>
     </section>
 
-    <section id="full" class="full" aria-label="DIT.tafono, expanded window" hidden>
+    <section id="full" class="full" aria-label="DIT.tafono Portable, expanded window" hidden>
       <header class="titlebar drag">
-        <h1>DIT<span>.tafono</span></h1>
+        <h1>DIT<span>.tafono Portable</span></h1>
         <nav aria-label="Window controls">
           <button type="button" class="icon" data-panel="commands" aria-label="Voice Commands" title="Voice Commands"><svg><use href="#i-commands"/></svg></button>
           <button type="button" class="icon" data-panel="settings" aria-label="Settings" title="Settings"><svg><use href="#i-settings"/></svg></button>
           <button type="button" class="icon" data-layout="compact" aria-label="Collapse to bar" title="Collapse to bar"><svg><use href="#i-collapse"/></svg></button>
-          <button type="button" class="icon close" data-quit aria-label="Close DIT.tafono" title="Close"><svg><use href="#i-close"/></svg></button>
+          <button type="button" class="icon close" data-quit aria-label="Close DIT.tafono Portable" title="Close"><svg><use href="#i-close"/></svg></button>
         </nav>
       </header>
 
@@ -112,9 +112,10 @@
       </div>
       <label class="check" id="demo-setting"><input type="checkbox" id="demo-audio" checked><span>Simulate dictation and audio activity</span></label>
     </div>
+    <footer id="settings-build" hidden></footer>
   </dialog>
 
-  <button type="button" id="reopen" class="primary" hidden>Reopen DIT.tafono</button>
+  <button type="button" id="reopen" class="primary" hidden>Reopen DIT.tafono Portable</button>
   <div id="notice" role="status" hidden></div>
 </body>
 </html>

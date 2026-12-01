@@ -21,16 +21,10 @@ jobs:
         run: go mod tidy
       - name: Test
         run: go test -mod=mod ./...
-      - name: Generate Windows icon resources
-        run: |
-          go install github.com/tc-hib/go-winres@v0.3.3
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & "$(go env GOPATH)/bin/go-winres.exe" make --arch amd64
-          if ($LASTEXITCODE -ne 0 -or !(Test-Path 'rsrc_windows_amd64.syso')) { throw 'Windows icon resource not generated' }
-      - name: Build Windows desktop
-        run: go build -mod=mod -tags production -trimpath -ldflags="-s -w -H=windowsgui" -o dist/DIT.tafono.exe .
+      - name: Build Windows desktop and verify version resources
+        run: ./scripts/build-windows.ps1 -BuildNumber $env:GITHUB_RUN_NUMBER
       - name: Build original input test
-        run: go build -mod=mod -trimpath -tags inputtest -o DIT.tafono-inputtest.exe .
+        run: go build -mod=mod -trimpath -tags inputtest -o DIT.tafono-inputtest.exe ./cmd/dit-tafono
       - name: Stage portable package
         run: |
           $ErrorActionPreference = 'Stop'
@@ -49,7 +43,7 @@ jobs:
           }
           Copy-Item licenses dist/ -Recurse
           Copy-Item README.md dist/README.txt
-          'DIT.tafono initializes portable configuration here on first launch.' | Set-Content dist/config/README.txt
+          'DIT.tafono Portable initializes portable configuration here on first launch.' | Set-Content dist/config/README.txt
           'Kroko models are downloaded here on first use.' | Set-Content dist/models/README.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -61,7 +55,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[kroko smoke]')
         run: |
           $env:DIT_TAFONO_KROKO_SMOKE = (Resolve-Path dist).Path
-          go test -mod=mod -timeout 5m -v -run '^TestCommunityOnResidentKrokoServer$' .
+          go test -mod=mod -timeout 5m -v -run '^TestCommunityOnResidentKrokoServer$' ./internal/kroko
 
   preview:
     runs-on: windows-latest

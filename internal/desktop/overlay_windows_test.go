@@ -1,6 +1,6 @@
 //go:build !inputtest
 
-package main
+package desktop
 
 import (
 	"testing"

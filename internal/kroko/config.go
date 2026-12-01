@@ -1,8 +1,10 @@
-package main
+package kroko
 
 import (
  "errors"
  "math"
+
+ "github.com/bilo1967/DIT.tafono/internal/config"
 )
 
 // KrokoConfig exposes endpoint timing for experiments without recompilation.
@@ -35,18 +37,19 @@ func (cfg KrokoConfig) validate() error {
 
 func loadKrokoConfig() (KrokoConfig, error) {
  cfg := defaultKrokoConfig()
- if err := readJSON("kroko.json", &cfg); err != nil { return cfg, err }
+ if err := config.ReadJSON("kroko.json", &cfg); err != nil { return cfg, err }
  if err:=cfg.validate();err!=nil{return cfg,err}
  model,_:=krokoModelForID(cfg.Model)
  cfg.Model=model.ID
  return cfg,nil
 }
 
-// LoadKroko exposes model selection and timing from kroko.json to Setup.
-func (*ConfigService) LoadKroko() (KrokoConfig,error) { return loadKrokoConfig() }
+// EnsureConfig initializes the portable model settings on first run.
+func EnsureConfig() error {
+ return config.EnsureFile("kroko.json", defaultKrokoConfig())
+}
 
-// SaveKroko validates the selected model and all three endpoint settings.
-func (*ConfigService) SaveKroko(cfg KrokoConfig) error {
+func saveKrokoConfig(cfg KrokoConfig) error {
  if err:=cfg.validate();err!=nil{return err}
- return saveJSON("kroko.json",cfg)
+ return config.SaveJSON("kroko.json",cfg)
 }

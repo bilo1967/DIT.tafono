@@ -1,7 +1,8 @@
 /dist/
 /*.exe
 /*.dll
-/*.syso
+*.syso
+/winres/.build-winres.*.json
 /config/
 /models/
 /kroko-pro/

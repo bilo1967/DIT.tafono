@@ -1,4 +1,4 @@
-package main
+package desktop
 
 const (
 	keyLeftCtrl  = 0xa2

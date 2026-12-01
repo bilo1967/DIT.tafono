@@ -1,8 +1,7 @@
-package main
+package desktop
 
 import (
 	"fmt"
-	"log"
 	"strings"
 	"runtime"
 	"syscall"
@@ -12,8 +11,6 @@ import (
 )
 
 const (
-	testSentence = "Prova DIT.tafono: perché l’accento è già qui."
-
 	whKeyboardLL = 13
 	wmKeyDown    = 0x0100
 	wmKeyUp      = 0x0101
@@ -112,35 +109,6 @@ type input struct {
 	kind uint32
 	// MOUSEINPUT sizes and aligns the native INPUT union on both 32 and 64 bits.
 	data mouseInput
-}
-
-// runInputTest is the original console test of Unicode input.
-func runInputTest() error {
-	requests := make(chan focusTarget, 1)
-	defer close(requests)
-	go func() {
-		for target := range requests {
-			if err := insertAtFocus(target, testSentence); err != nil {
-				log.Print(err)
-				continue
-			}
-			log.Print("Frase di prova inviata.")
-		}
-	}()
-
-	fmt.Println("DIT.tafono — prova Ctrl+Win. Premi Ctrl e poi Win. Ctrl+C qui per uscire.")
-	var target focusTarget
-	return runHotkey(func(event hotkeyEvent) {
-		if event.started {
-			target = currentFocus()
-		}
-		if event.finished {
-			select {
-			case requests <- target:
-			default:
-			}
-		}
-	}, nil)
 }
 
 // runHotkey keeps the Windows hook on a thread with its own message queue.

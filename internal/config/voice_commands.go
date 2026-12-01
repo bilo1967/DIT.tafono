@@ -1,4 +1,4 @@
-package main
+package config
 
 import (
   "errors"
@@ -56,7 +56,7 @@ func upgradeLegacyQuoteCommands(items []VoiceCommand) {
 
 func (*VoiceCommandsService) Load() ([]VoiceCommand, error) {
  var items []VoiceCommand
- err := readJSON("voice-commands.json", &items)
+ err := ReadJSON("voice-commands.json", &items)
  if errors.Is(err, os.ErrNotExist) { return defaultVoiceCommands(), nil }
  if err != nil { return nil, err }
  if items == nil { return nil, errors.New("voice-commands.json must contain a JSON array") }
@@ -67,5 +67,5 @@ func (*VoiceCommandsService) Load() ([]VoiceCommand, error) {
 
 func (*VoiceCommandsService) Save(items []VoiceCommand) error {
  if err := validateVoiceCommands(items); err != nil { return err }
- return saveJSON("voice-commands.json", items)
+ return SaveJSON("voice-commands.json", items)
 }

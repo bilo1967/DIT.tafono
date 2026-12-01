@@ -1,31 +1,32 @@
 //go:build !inputtest
 
-package main
+package desktop
 
 import (
-	"embed"
 	"fmt"
-	"io/fs"
-	"log"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"syscall"
 	"unsafe"
 
+	"github.com/bilo1967/DIT.tafono/frontend"
+	"github.com/bilo1967/DIT.tafono/internal/config"
+	"github.com/bilo1967/DIT.tafono/internal/kroko"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 const (
+	productName = "DIT.tafono Portable"
 	compactWidth  = 428
 	compactHeight = 66
 	fullWidth     = 550
 	fullHeight    = 600
 )
 
-//go:embed frontend/*
-var frontend embed.FS
+// buildNumber is stamped by the release build.
+var buildNumber = "0"
 
 var (
 	getWindowRect      = user32.NewProc("GetWindowRect")
@@ -57,43 +58,38 @@ type WindowService struct {
 	destinationID uint64
 }
 
-func main() {
- if err := ensurePortableConfig(); err != nil {
-  log.Fatal("Portable configuration: ", err)
- }
-
-	assets, err := fs.Sub(frontend, "frontend")
-	if err != nil {
-		log.Fatal(err)
+func Run() error {
+	if err := config.Ensure(); err != nil {
+		return fmt.Errorf("portable configuration: %w", err)
 	}
-	prefs, err := configPath("preferences.json")
+	if err := kroko.EnsureConfig(); err != nil {
+		return fmt.Errorf("Kroko configuration: %w", err)
+	}
+	prefs, err := config.Path("preferences.json")
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	app := application.New(application.Options{
-		Name: "DIT.tafono",
+		Name: productName,
 		Windows: application.WindowsOptions{
 			WebviewUserDataPath: filepath.Join(filepath.Dir(prefs), "webview2"),
 			AdditionalBrowserArgs: []string{"--autoplay-policy=no-user-gesture-required"},
 		},
 		Services: []application.Service{
-			application.NewService(&ConfigService{}),
-			application.NewService(&VoiceCommandsService{}),
+			application.NewService(&config.ConfigService{}),
+			application.NewService(&config.VoiceCommandsService{}),
 		},
 		Assets: application.AssetOptions{
-			Handler: application.AssetFileServerFS(assets),
+			Handler: application.AssetFileServerFS(frontend.Assets),
 		},
 	})
-	models := newModelService(app, filepath.Dir(filepath.Dir(prefs)))
-	app.RegisterService(application.NewService(models))
-	app.HandleStream("kroko-audio", models.audio)
-	app.OnShutdown(models.close)
+	kroko.Register(app, filepath.Dir(filepath.Dir(prefs)))
 	service := &WindowService{app: app, panelViews: make(map[string]*application.WebviewWindow)}
 	app.RegisterService(application.NewService(service))
 	app.OnShutdown(service.overlay.close)
 	service.window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "dictation",
-		Title:            "DIT.tafono",
+		Title:            productName,
 		URL:              "http://wails.localhost/",
 		Width:            compactWidth,
 		Height:           compactHeight,
@@ -109,10 +105,10 @@ func main() {
 	service.window.OnWindowEvent(events.Common.WindowDidResize, func(_ *application.WindowEvent) {
 		service.shapeWindow()
 	})
-	if err := app.Run(); err != nil {
-		log.Fatal(err)
-	}
+	return app.Run()
 }
+
+func (s *WindowService) BuildNumber() string { return buildNumber }
 
 // SetCompact preserves window position where possible and fits the new size on screen.
 func (s *WindowService) SetCompact(compact bool) {

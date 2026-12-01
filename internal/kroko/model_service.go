@@ -1,4 +1,4 @@
-package main
+package kroko
 
 import (
 	"context"
@@ -36,6 +36,14 @@ type ModelService struct {
 	prepareDone chan struct{}
 	started bool
 	closing bool
+}
+
+// Register serves the local recognizer and its model controls.
+func Register(app *application.App, base string) {
+	models := newModelService(app, base)
+	app.RegisterService(application.NewService(models))
+	app.HandleStream("kroko-audio", models.audio)
+	app.OnShutdown(models.close)
 }
 
 func newModelService(app *application.App, base string) *ModelService {
@@ -150,7 +158,7 @@ func (s *ModelService) prepare(ctx context.Context, model krokoModel) {
 		cfg, configErr := loadKrokoConfig()
 		if configErr == nil {
 			cfg.Model = model.ID
-			configErr = (&ConfigService{}).SaveKroko(cfg)
+			configErr = saveKrokoConfig(cfg)
 		}
 		err = configErr
 	}

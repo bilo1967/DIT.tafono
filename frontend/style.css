@@ -335,3 +335,5 @@ html[data-layout="compact"] .browser .shell { width: min(428px, calc(100vw - 24p
 @media (prefers-reduced-motion: reduce) {
   .model-spinner { animation: none; }
 }
+
+#settings-build { flex: none; padding: 5px 19px 8px; text-align: right; color: var(--soft); font-size: 11px; }

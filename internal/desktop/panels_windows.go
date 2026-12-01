@@ -1,6 +1,6 @@
 //go:build !inputtest
 
-package main
+package desktop
 
 import (
 	"fmt"
@@ -50,7 +50,7 @@ func (s *WindowService) OpenPanel(name, state string) error {
 	if modal == nil {
 		modal = s.app.Window.NewWithOptions(application.WebviewWindowOptions{
 			Name: name,
-			Title: title + " – DIT.tafono",
+			Title: title + " – " + productName,
 			URL: url,
 			Width: width,
 			Height: height,

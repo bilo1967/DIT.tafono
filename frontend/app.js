@@ -4,6 +4,12 @@ const root = document.documentElement;
 const native = location.hostname === "wails.localhost";
 const requestedPanel = new URLSearchParams(location.search).get("panel");
 const externalPanel = native && ["settings", "commands", "history"].includes(requestedPanel) ? requestedPanel : null;
+const services = {
+  window: "github.com/bilo1967/DIT.tafono/internal/desktop.WindowService.",
+  models: "github.com/bilo1967/DIT.tafono/internal/kroko.ModelService.",
+  config: "github.com/bilo1967/DIT.tafono/internal/config.ConfigService.",
+  commands: "github.com/bilo1967/DIT.tafono/internal/config.VoiceCommandsService."
+};
 const palettes = {ocra: "Ochre", verde: "Green", blu: "Blue"};
 const phrases = [
   ["Let’s put the key terms for Thursday’s seminar on one page and ", "share it with the group before class."],
@@ -87,8 +93,8 @@ function modelName(entry) {
 async function modelAction(entry) {
   try {
     const action = modelState.pending === entry.id ? "Cancel" : "Select";
-    await runtime.Call.ByName("main.ModelService." + action, entry.id);
-    updateModelState(await runtime.Call.ByName("main.ModelService.State"));
+    await runtime.Call.ByName(services.models + action, entry.id);
+    updateModelState(await runtime.Call.ByName(services.models + "State"));
   } catch (error) {
     showNotice(String(error.message || error));
   }
@@ -164,13 +170,13 @@ function updateModelState(state) {
 
 async function connectModels(startup = false) {
   runtime.Events.On("taf:models", event => updateModelState(event.data));
-  modelCatalog = await runtime.Call.ByName("main.ModelService.Catalog");
+  modelCatalog = await runtime.Call.ByName(services.models + "Catalog");
   for (const language of new Set(modelCatalog.map(entry => entry.language))) {
     modelLanguage.add(new Option(language, language));
   }
   modelLanguage.value = "";
   const action = startup ? "Startup" : "State";
-  updateModelState(await runtime.Call.ByName("main.ModelService." + action));
+  updateModelState(await runtime.Call.ByName(services.models + action));
 }
 
 function publishCaptureOverlay() {
@@ -191,7 +197,7 @@ async function sendCaptureOverlay() {
     const snapshot = queuedOverlay;
     queuedOverlay = null;
     try {
-      await runtime.Call.ByName("main.WindowService.UpdateCaptureOverlay", snapshot);
+      await runtime.Call.ByName(services.window + "UpdateCaptureOverlay", snapshot);
     } catch (error) {
       console.error("Capture overlay:", error);
     }
@@ -275,7 +281,7 @@ async function changeLayout(next) {
   layout = next;
   displayLayout();
   try {
-    if (runtime) await runtime.Call.ByName("main.WindowService.SetCompact", next === "compact");
+    if (runtime) await runtime.Call.ByName(services.window + "SetCompact", next === "compact");
     publishCaptureOverlay();
     (next === "compact" ? $("#compact [data-layout]") : $("#full [data-layout]")).focus({preventScroll: true});
   } catch {
@@ -355,7 +361,7 @@ function renderHistory() {
     copy.innerHTML = '<svg aria-hidden="true"><use href="#i-copy"/></svg>';
     copy.onclick = async () => {
       try {
-        if (runtime) await runtime.Call.ByName("main.WindowService.Copy", segment.text);
+        if (runtime) await runtime.Call.ByName(services.window + "Copy", segment.text);
         else await navigator.clipboard.writeText(segment.text);
         copy.querySelector("use").setAttribute("href", "#i-check");
         setTimeout(() => copy.querySelector("use").setAttribute("href", "#i-copy"), 1300);
@@ -474,7 +480,7 @@ function syncMic() {
     active = next;
     updateMicControls();
     if (active) {
-      destination = runtime.Call.ByName("main.WindowService.CaptureDestination", held && !latched).catch(() => null);
+      destination = runtime.Call.ByName(services.window + "CaptureDestination", held && !latched).catch(() => null);
       capturePhase = "listening";
       captureFinal = capturePartial = "";
       captureLevels = [0, 0, 0, 0, 0];
@@ -530,7 +536,7 @@ function historyChanged() {
   historyVersion++;
   if (runtime && panelTrigger?.dataset.panel === "history") {
     const snapshot = JSON.stringify({history, historyVersion});
-    void runtime.Call.ByName("main.WindowService.PanelHistory", snapshot).catch(console.error);
+    void runtime.Call.ByName(services.window + "PanelHistory", snapshot).catch(console.error);
   }
 }
 
@@ -579,12 +585,12 @@ async function submitPanelChange(action, value) {
   if (externalPanel) {
     try {
       if (action === "palette" || action === "device") {
-        await runtime.Call.ByName("main.ConfigService.SavePreference", action, value);
+        await runtime.Call.ByName(services.config + "SavePreference", action, value);
       } else if (action === "commands") {
         const items = value.map(([t, r]) => ({t, r}));
-        await runtime.Call.ByName("main.VoiceCommandsService.Save", items);
+        await runtime.Call.ByName(services.commands + "Save", items);
       }
-      await runtime.Call.ByName("main.WindowService.PanelChange", JSON.stringify({action, value}));
+      await runtime.Call.ByName(services.window + "PanelChange", JSON.stringify({action, value}));
     } catch (error) {
       showNotice(String(error.message || error));
       return false;
@@ -615,7 +621,7 @@ function resetPanelTrigger(restoreFocus = true) {
 
 function closePanel(restoreFocus = true) {
   if (externalPanel) {
-    void runtime.Call.ByName("main.WindowService.ClosePanel").catch(() => showNotice("Could not close the window."));
+    void runtime.Call.ByName(services.window + "ClosePanel").catch(() => showNotice("Could not close the window."));
     return;
   }
   if (!openPanel) return;
@@ -633,7 +639,7 @@ async function showPanel(trigger) {
   if (native) {
     try {
       const state = JSON.stringify({palette: root.dataset.palette, demo, device, commands, history, historyVersion});
-      await runtime.Call.ByName("main.WindowService.OpenPanel", name, state);
+      await runtime.Call.ByName(services.window + "OpenPanel", name, state);
     } catch (error) {
       console.error(error);
       resetPanelTrigger();
@@ -679,7 +685,7 @@ $$("[data-panel]").forEach(button => {
 $$("[data-dismiss]").forEach(button => button.onclick = () => closePanel());
 $$("[data-quit]").forEach(button => button.onclick = async () => {
   if (runtime) {
-    try { await runtime.Call.ByName("main.WindowService.Quit"); }
+    try { await runtime.Call.ByName(services.window + "Quit"); }
     catch { showNotice("Could not close the window."); }
     return;
   }
@@ -729,7 +735,7 @@ $("#pro-key-form").onsubmit = async event => {
   save.disabled = true;
   status.hidden = true;
   try {
-    await runtime.Call.ByName("main.ConfigService.SaveProKey", key);
+    await runtime.Call.ByName(services.config + "SaveProKey", key);
     proKey.value = "";
     hasProKey = true;
     updateModelControls();
@@ -764,11 +770,17 @@ if (externalPanel) {
   const dialog = $("#" + externalPanel);
   try {
     runtime = await import("/wails/runtime.js");
-    const state = JSON.parse(await runtime.Call.ByName("main.WindowService.PanelState"));
+    const state = JSON.parse(await runtime.Call.ByName(services.window + "PanelState"));
     ({demo, device, commands, history, historyVersion} = state);
     if (externalPanel === "settings") {
-      hasProKey = await runtime.Call.ByName("main.ConfigService.HasProKey").catch(() => false);
+      hasProKey = await runtime.Call.ByName(services.config + "HasProKey").catch(() => false);
       await connectModels();
+      const build = await runtime.Call.ByName(services.window + "BuildNumber").catch(() => "");
+      if (build) {
+        const label = $("#settings-build");
+        label.textContent = "Build " + build;
+        label.hidden = false;
+      }
     }
     applyPalette(state.palette);
     demoCheck.checked = demo;
@@ -831,7 +843,7 @@ if (externalPanel) {
           try {
             const id = await target;
             if (id === null || id === undefined) throw Error("No saved destination.");
-            await runtime.Call.ByName("main.WindowService.InsertDictation", id, text);
+            await runtime.Call.ByName(services.window + "InsertDictation", id, text);
           } catch (error) {
             showNotice("Could not insert text. You can copy it from Clipboard.");
           } finally {
@@ -841,8 +853,8 @@ if (externalPanel) {
         }
       });
       const config = await Promise.allSettled([
-        runtime.Call.ByName("main.ConfigService.LoadPreferences"),
-        runtime.Call.ByName("main.VoiceCommandsService.Load")
+        runtime.Call.ByName(services.config + "LoadPreferences"),
+        runtime.Call.ByName(services.commands + "Load")
       ]);
       if (config[0].status === "fulfilled") {
         applyPalette(config[0].value.palette);
@@ -862,7 +874,7 @@ if (externalPanel) {
       });
       runtime.Events.On("taf:panel-closed", () => resetPanelTrigger());
       await connectModels(true);
-      await runtime.Call.ByName("main.WindowService.SetCompact", true);
+      await runtime.Call.ByName(services.window + "SetCompact", true);
     } catch (error) {
       console.error(error);
       showNotice("Window controls are unavailable.");
