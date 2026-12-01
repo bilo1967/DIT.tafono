@@ -13,6 +13,8 @@ The interface is in English. Speech recognition and the default voice commands a
 
 On a fresh installation DIT.tafono Portable downloads Italian Community 64-L on startup. On later launches it loads the last active model from the local cache. The same loopback Kroko server runs both model families, and the active model stays loaded between dictations.
 
+To adjust all microphone activity meters, close the app, edit `"meterGain": 4` in `config/preferences.json`, then reopen it. Use a positive number. Higher values make quiet speech more visible. The setting affects the display only.
+
 | Path | Contents |
 | --- | --- |
 | `config/` | Portable preferences, voice commands, Kroko settings and optional Pro key |

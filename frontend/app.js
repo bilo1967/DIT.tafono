@@ -65,6 +65,7 @@ let overlaySending = false;
 let overlayVisible = false;
 let runEntries = [];
 let device = loadSetting("device", "");
+let meterGain = 4;
 let commands = loadSetting("commands", initialCommands);
 let nextSegmentID = 4;
 let historyVersion = 0;
@@ -79,10 +80,7 @@ let noticeTimer;
 let activityTimer;
 let phraseTimer;
 
-const meters = $$("[data-meter]").map(meter => ({
-  bars: Array.from({length: 24}, () => meter.appendChild(document.createElement("i"))),
-  sensitivity: meter.closest("#compact") ? 1.2 : 1
-}));
+const meters = $$("[data-meter]").map(meter => Array.from({length: 24}, () => meter.appendChild(document.createElement("i"))));
 const deviceSelect = $("#device");
 const demoCheck = $("#demo-audio");
 const modelLanguage = $("#kroko-language");
@@ -296,12 +294,13 @@ async function changeLayout(next) {
 }
 
 function pulse(level, elapsed) {
+  const displayLevel = Math.min(1, level * meterGain);
   if (capturePhase === "listening") {
-    captureLevels = [...captureLevels.slice(1), level];
+    captureLevels = [...captureLevels.slice(1), displayLevel];
     publishCaptureOverlay();
   }
-  meters.forEach(({bars, sensitivity}) => bars.forEach((bar, i) => {
-    const shaped = Math.min(1, level * sensitivity * (0.25 + 0.75 * Math.abs(Math.sin(i * 0.61 + elapsed * 8))));
+  meters.forEach(bars => bars.forEach((bar, i) => {
+    const shaped = displayLevel * (0.25 + 0.75 * Math.abs(Math.sin(i * 0.61 + elapsed * 8)));
     const height = 3 + Math.round(13 * shaped);
     bar.style.setProperty("--h", height + "px");
     bar.classList.toggle("on", height > 4);
@@ -878,6 +877,8 @@ if (externalPanel) {
       if (config[0].status === "fulfilled") {
         applyPalette(config[0].value.palette);
         device = config[0].value.microphone;
+        const gain = config[0].value.meterGain;
+        if (Number.isFinite(gain) && gain > 0) meterGain = gain;
       }
       if (config[1].status === "fulfilled") commands = config[1].value.map(({t, r}) => [t, r]);
       if (config.some(result => result.status === "rejected")) showNotice("Some portable settings could not be loaded.");

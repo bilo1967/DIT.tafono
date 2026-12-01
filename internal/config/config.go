@@ -14,12 +14,13 @@ type ConfigService struct{}
 type Preferences struct {
  Palette string `json:"palette"`
  Microphone string `json:"microphone"`
+ MeterGain float64 `json:"meterGain"`
 }
 
 var preferencesMu sync.Mutex
 
 func defaultPreferences() Preferences {
- return Preferences{Palette:"ocra"}
+ return Preferences{Palette:"ocra", MeterGain: 4}
 }
 
 func (*ConfigService) LoadPreferences() (Preferences,error) {
@@ -82,7 +83,24 @@ func Ensure() error {
  } {
   if err := EnsureFile(item.file, item.value); err != nil { return err }
  }
- return nil
+ return addMeterGainToPreferences()
+}
+
+// Add the setting to older files without changing their other fields.
+func addMeterGainToPreferences() error {
+	var prefs map[string]json.RawMessage
+	if err := ReadJSON("preferences.json", &prefs); err != nil || prefs == nil {
+		return nil
+	}
+	if _, exists := prefs["meterGain"]; exists {
+		return nil
+	}
+	gain, err := json.Marshal(defaultPreferences().MeterGain)
+	if err != nil {
+		return err
+	}
+	prefs["meterGain"] = gain
+	return SaveJSON("preferences.json", prefs)
 }
 
 // EnsureFile initializes a configuration file on first use.
