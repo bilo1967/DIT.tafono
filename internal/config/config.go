@@ -54,7 +54,7 @@ func (*ConfigService) SavePreference(field, value string) error {
 
 func portableConfigPath(executableDir, file string) (string, error) {
  switch file {
- case "preferences.json", "voice-commands.json", "hotwords.json", "kroko.json":
+ case "preferences.json", "voice-commands.json", "hotwords.json", "hotwords-list.txt", "kroko.json":
   return filepath.Join(executableDir, "config", file), nil
  default:
   return "", fmt.Errorf("unsupported config filename: %s", file)
@@ -131,11 +131,19 @@ func ReadJSON(file string, value any) error {
 func SaveJSON(file string, value any) error {
 	path, err := Path(file)
 	if err != nil { return err }
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0700); err != nil { return err }
 	data, err := json.MarshalIndent(value, "", "  ")
 	if err != nil { return err }
 	data = append(data, '\n')
+	return writePortableFile(path, data)
+}
+
+// writePortableFile replaces one portable text or JSON file without truncating it.
+func writePortableFile(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil { return err }
+	if info, err := os.Stat(path); err == nil {
+		if !info.Mode().IsRegular() { return fmt.Errorf("%s is not a regular file", path) }
+	} else if !errors.Is(err, os.ErrNotExist) { return err }
 	// Atomic rename keeps an interrupted save from truncating the active config.
 	tmp, err := os.CreateTemp(dir, ".tafono-*.tmp")
 	if err != nil { return err }

@@ -76,7 +76,10 @@ func startKrokoProcess(ctx context.Context, base string, model krokoModel, cfg K
 		status.VocabularyWarning = vocabularyErr.Error()
 	}
 	extraArgs, report, expected, cleanup := prepareHotWords(base, filepath.Dir(model.path(base)), extraArgs, vocabulary, capabilities.hotWordsReport, &status)
-	defer cleanup()
+	cleanupOnReturn := true
+	defer func() {
+		if cleanupOnReturn { cleanup() }
+	}()
 	if err := ctx.Err(); err != nil { return nil, err }
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil { return nil, err }
@@ -97,8 +100,10 @@ func startKrokoProcess(ctx context.Context, base string, model krokoModel, cfg K
 	hideKrokoProConsole(command)
 	if err := command.Start(); err != nil { return nil, fmt.Errorf("starting local Kroko: %w", err) }
 	process := &krokoProcess{command: command, address: fmt.Sprintf("ws://127.0.0.1:%d", port), done: make(chan struct{})}
+	cleanupOnReturn = false
 	go func() {
 		_ = command.Wait()
+		cleanup()
 		close(process.done)
 	}()
 	waitCtx, cancel := context.WithTimeout(ctx, 90*time.Second)

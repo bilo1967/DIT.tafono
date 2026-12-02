@@ -2,8 +2,8 @@ package kroko
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -57,7 +57,8 @@ func segmentHotWord(phrase string, tokens map[string]int, wordBoundary bool) []t
 			continue
 		}
 		for symbol, id := range tokens {
-			if strings.HasPrefix(symbol, "<") || !strings.HasPrefix(text[offset:], symbol) {
+			// Kroko reserves a token starting with ':' for a per-entry score.
+			if symbol == "" || strings.HasPrefix(symbol, "<") || strings.HasPrefix(symbol, ":") || !strings.HasPrefix(text[offset:], symbol) {
 				continue
 			}
 			for _, suffix := range paths[offset+len(symbol)] {
@@ -102,14 +103,10 @@ func compileHotWords(words config.HotWords, tokens map[string]int) ([]HotWordSta
 			continue
 		}
 		row := HotWordStatus{Line: index + 1, Score: words.Boost}
-		if score, ok := strings.CutPrefix(parts[len(parts)-1], ":"); ok {
-			row.Score, _ = strconv.ParseFloat(score, 32)
-			parts = parts[:len(parts)-1]
-		}
 		row.Phrase = strings.Join(parts, " ")
 		for _, option := range segmentHotWord(row.Phrase, tokens, wordBoundary) {
 			row.Sequences = append(row.Sequences, option.text)
-			fmt.Fprintf(&file, "%s :%s\n", option.text, strconv.FormatFloat(row.Score, 'f', -1, 32))
+			file.WriteString(option.text + "\n")
 			count++
 		}
 		if len(row.Sequences) == 0 {
@@ -166,44 +163,29 @@ func prepareHotWords(base, tempDir string, extra []string, tokens map[string]int
 		status.Mode, status.Error = "error", "None of the hot words could be converted."
 		return extra, "", 0, cleanup
 	}
-	wordsPath, err := writeHotWordsFile(tempDir, ".kroko-hotwords-*", data)
+	generatedDir, err := os.MkdirTemp(tempDir, ".kroko-hotwords-*")
 	if err != nil {
 		status.Mode, status.Error = "error", err.Error()
 		return extra, "", 0, cleanup
 	}
+	cleanup = func() { _ = os.RemoveAll(generatedDir) }
+	wordsPath := filepath.Join(generatedDir, "hotwords.txt")
+	if err := os.WriteFile(wordsPath, []byte(data), 0600); err != nil {
+		cleanup()
+		status.Mode, status.Error = "error", err.Error()
+		return extra, "", 0, func() {}
+	}
 	extra = slices.DeleteFunc(extra, func(option string) bool {
 		name, _, _ := strings.Cut(option, "=")
-		return name == "--decoding-method" || name == "--modeling-unit" || name == "--bpe-vocab"
+		return name == "--decoding-method" || name == "--modeling-unit" || name == "--bpe-vocab" || name == "--hotwords-score"
 	})
-	extra = append(extra, "--decoding-method=modified_beam_search", "--hotwords-file="+wordsPath)
-	cleanup = func() { os.Remove(wordsPath) }
+	extra = append(extra, "--decoding-method=modified_beam_search", "--hotwords-file="+wordsPath,
+		"--hotwords-score="+strconv.FormatFloat(words.Boost, 'g', -1, 32))
 	if !canReport {
 		status.Mode, status.Error = "unconfirmed", "The installed Kroko runtime does not report how many hot words it loaded."
 		return extra, "", count, cleanup
 	}
-	reportPath, err := writeHotWordsFile(tempDir, ".kroko-hotwords-report-*", "")
-	if err != nil {
-		status.Mode, status.Error = "unconfirmed", err.Error()
-		return extra, "", count, cleanup
-	}
-	cleanup = func() { os.Remove(wordsPath); os.Remove(reportPath) }
+	reportPath := filepath.Join(generatedDir, "report.json")
 	extra = append(extra, "--modeling-unit=tokens", "--hotwords-report-file="+reportPath)
 	return extra, reportPath, count, cleanup
-}
-
-func writeHotWordsFile(dir, pattern, data string) (string, error) {
-	file, err := os.CreateTemp(dir, pattern)
-	if err != nil {
-		return "", err
-	}
-	_, writeErr := file.WriteString(data)
-	closeErr := file.Close()
-	if writeErr != nil || closeErr != nil {
-		os.Remove(file.Name())
-		if writeErr != nil {
-			return "", writeErr
-		}
-		return "", closeErr
-	}
-	return file.Name(), nil
 }

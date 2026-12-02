@@ -624,7 +624,22 @@ async function submitPanelChange(action, value) {
 const commandTabs = $$(".command-tabs [role=tab]");
 const hotWordsText = $("#hotwords-text");
 const hotWordsBoost = $("#hotwords-boost");
+const hotWordsBoostValue = $("#hotwords-boost-value");
 let hotWordsRevision = -1;
+
+// Keep existing bias values intact, including values outside the usual slider range.
+function prepareHotWordsBoost(value) {
+  hotWordsBoost.min = String(Math.min(0.1, value));
+  hotWordsBoost.max = String(Math.max(10, value));
+  hotWordsBoost.step = Number.isInteger(value * 10) ? "0.1" : "any";
+  hotWordsBoost.value = String(value);
+  hotWordsBoostValue.value = String(value);
+}
+
+// Show the common bias as the user adjusts it with the pointer or arrow keys.
+hotWordsBoost.oninput = () => {
+  hotWordsBoostValue.value = hotWordsBoost.value;
+};
 
 function renderHotWordsStatus(state) {
   if (state.revision < hotWordsRevision) return;
@@ -653,7 +668,7 @@ function renderHotWordsStatus(state) {
   $("#hotwords-report").textContent = messages.join(" ");
   $("#hotwords-results").replaceChildren(...entries.map(entry => {
     const item = document.createElement("li");
-    item.textContent = `${entry.line}. ${entry.phrase} · ${entry.score} · ${entry.error || entry.sequences.join(" / ")}`;
+    item.textContent = `${entry.line}. ${entry.phrase} · ${entry.error || entry.sequences.join(" / ")}`;
     return item;
   }));
 }
@@ -685,7 +700,7 @@ function preparePanel(dialog) {
     $("#command-rows").replaceChildren();
     commands.forEach(([phrase, output]) => addCommandRow(phrase, output));
     hotWordsText.value = hotWords?.text ?? "";
-    hotWordsBoost.value = hotWords?.boost ?? defaultHotWords.boost;
+    prepareHotWordsBoost(hotWords?.boost ?? defaultHotWords.boost);
     commandTabs[1].disabled = hotWords === null;
     selectCommandTab(commandTabs[0]);
   }
@@ -802,7 +817,7 @@ $("#command-form").onsubmit = async event => {
   const boost = hotWordsBoost.valueAsNumber;
   if (hotWords && !(boost > 0 && Number.isFinite(boost))) {
     selectCommandTab(commandTabs[1]);
-    hotWordsBoost.setCustomValidity("Enter a positive boost.");
+    hotWordsBoost.setCustomValidity("Choose a positive bias.");
     hotWordsBoost.reportValidity();
     hotWordsBoost.setCustomValidity("");
     return;

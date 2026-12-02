@@ -1,10 +1,54 @@
 DIT.tafono Portable — contesto per riprendere il lavoro
-Aggiornato il 1 dicembre 2026
+Aggiornato il 2 dicembre 2026
 
 Repository: https://github.com/bilo1967/DIT.tafono
-Ramo: main. Ultimo commit applicativo verificato: ad4a9d74, Build 19.
+Ramo corrente: experimental/hotwords-integration.
+Baseline storica su main: ad4a9d74, Build 19.
 Progetto di origine della pipeline ASR: https://github.com/bilo1967/LS.DIT
 Il nome DIT.tafono Portable distingue l'app desktop dalla versione web.
+
+Aggiornamento hotword e runtime
+Il runtime del commit 724f9d99a9f6c7692371a4aa7de5b1d57f953598 è stato
+salvato senza ricompilarlo nella prerelease:
+https://github.com/bilo1967/DIT.tafono/releases/tag/kroko-pro-1.12.9-hotwords-724f9d99a9f6
+Archivio: Kroko-Pro-Windows-runtime-1.12.9-hotwords.tar.gz
+SHA-256: 7d559f58cc9073d791cd4850aa608411c30acdafc26c5b23c968b355306ab6fd
+La run sorgente 46971461012 aveva completato compilazione e verifica
+Windows; la pubblicazione verificata è nella run 46978170632.
+L'export Pro di 650 token, l'uscita del processo, il riuso della cache
+e il caricamento di cinque sequenze per due voci erano stati verificati
+localmente prima della pubblicazione.
+
+La build Go scarica ora questa prerelease con URL e checksum fissati,
+e richiede le capacità --export-tokens e --hotwords-report-file.
+Le variabili KROKO_WINDOWS_RUNTIME_URL e KROKO_WINDOWS_RUNTIME_SHA256
+permettono ancora di selezionare un altro runtime compatibile.
+La compilazione nativa resta nel workflow kroko-runtime.yml;
+publish-kroko-runtime.yml conserva l'artefatto già verificato.
+
+Voice Commands contiene le schede Voice Commands e Hot words, con
+unico Save. La lista è testo UTF-8 semplice in config/hotwords-list.txt:
+una parola, sigla o breve frase per riga. Un solo slider Bias applica
+il valore globale a tutta la lista (default 1.5, scala usuale 0.1–10).
+Il bias è separato in config/hotwords.json. Le vecchie liste JSON
+vengono migrate, conservando le frasi e rimuovendo i suffissi :peso.
+Un file hotwords-list.txt già presente prevale sul vecchio campo text.
+I bias globali preesistenti fuori dalla scala usuale sono conservati.
+
+All'attivazione, il vocabolario del modello converte ogni voce in fino
+a tre sequenze valide. Il file temporaneo hotwords.txt contiene solo
+token; il bias passa con --hotwords-score. La diagnostica Model status
+mostra voci accettate, rifiuti e conferma del caricamento nel decoder.
+Un --hotwords-file o --config esplicito in kroko-pro/parameters.json
+mantiene la configurazione manuale e prevale sull'editor e sullo slider.
+Il salvataggio aspetta la fine di una dettatura in corso prima della
+ricarica. La lista vuota disattiva le hotword gestite dall'editor.
+
+Il test reale Community della CI usa una copia temporanea del pacchetto
+prima dell'upload; il modello scaricato dalla prova resta fuori dallo ZIP.
+Restano da verificare su Windows reale posizione/chiusura delle modali,
+overlay e miglioramento del riconoscimento su audio identico con voce
+reale. Il caricamento delle sequenze non misura l'efficacia delle hotword.
 
 Scopo e interfaccia
 App portable di dettatura locale per Windows x64, scritta in Go 1.26
@@ -52,7 +96,7 @@ quando arrivano i segmenti successivi.
 
 Kroko e modelli
 Community e Pro usano lo stesso server WebSocket locale Kroko Pro
-1.12.9, fornito da LS.DIT e vincolato a 127.0.0.1. Ogni dettatura apre
+1.12.9, dalla prerelease DIT.tafono e vincolato a 127.0.0.1. Ogni dettatura apre
 una connessione separata. Il modello attivo resta caricato nello stesso
 processo fra le dettature. Un cambio di modello lascia terminare
 l'acquisizione in corso e si completa quando il nuovo server risponde.
@@ -113,5 +157,7 @@ Windows. Il porting macOS resta da fare. Da verificare per macOS:
 runtime Kroko distribuibile, overlay, scorciatoia globale, focus e
 inserimento del testo nelle altre applicazioni.
 
-Ultimo pacchetto Windows x64 verificato — Build 19 (13,8 MB):
+Pacchetto storico Windows x64 — Build 19 (13,8 MB):
 https://github.com/bilo1967/DIT.tafono/actions/runs/46644160222/artifacts/15485779124
+Per il pacchetto corrente sul ramo di integrazione:
+https://github.com/bilo1967/DIT.tafono/actions/workflows/windows.yml?query=branch%3Aexperimental%2Fhotwords-integration

@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,21 +24,46 @@ func TestCommunityOnResidentKrokoServer(t *testing.T) {
 	if !model.cached(base) {
 		if err := downloadKrokoModel(ctx, http.DefaultClient, model.url(), model.path(base), model, func(int64, int64){}); err != nil { t.Fatal(err) }
 	}
-	configPath := filepath.Join(base, "config", "hotwords.json")
-	configFile, err := os.OpenFile(configPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil { t.Fatal("the smoke test requires a separate portable copy: ", err) }
-	t.Cleanup(func() { _ = os.Remove(configPath) })
-	_, writeErr := configFile.WriteString(`{"text":"KARRAMBAKESORPRESA :4.0","boost":1.5}`)
-	closeErr := configFile.Close()
-	if writeErr != nil || closeErr != nil { t.Fatalf("writing smoke-test hot words: %v %v", writeErr, closeErr) }
+	for name, data := range map[string]string{
+		"hotwords.json": `{"boost":4}`,
+		"hotwords-list.txt": "KARRAMBAKESORPRESA\n",
+	} {
+		path := filepath.Join(base, "config", name)
+		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil { t.Fatal("the smoke test requires a separate portable copy: ", err) }
+		t.Cleanup(func() { _ = os.Remove(path) })
+		_, writeErr := file.WriteString(data)
+		closeErr := file.Close()
+		if writeErr != nil || closeErr != nil { t.Fatalf("writing smoke-test hot words: %v %v", writeErr, closeErr) }
+	}
 	process, err := startKrokoProcess(ctx, base, model, defaultKrokoConfig())
 	if err != nil { t.Fatal(err) }
-	defer process.close()
+	var generated string
+	defer func() {
+		process.close()
+		if generated != "" {
+			if _, err := os.Stat(filepath.Dir(generated)); !os.IsNotExist(err) {
+				t.Errorf("the stopped server left its generated hotword directory: %v", err)
+			}
+		}
+	}()
 	runtime := filepath.Join(base, "kroko-pro", krokoServerName)
 	capabilities := readKrokoCapabilities(ctx, runtime)
+	if os.Getenv("DIT_TAFONO_REQUIRE_HOTWORDS_RUNTIME") == "1" && (!capabilities.exportTokens || !capabilities.hotWordsReport) {
+		t.Fatal("the portable package must include token export and native hotword diagnostics")
+	}
 	status := process.hotWords
 	if status.VocabularySize != 650 || len(status.Entries) != 1 {
 		t.Fatalf("hot words were not prepared: %+v", status)
+	}
+	if status.Entries[0].Phrase != "KARRAMBAKESORPRESA" || status.Entries[0].Score != 4 || !slices.Contains(process.command.Args, "--hotwords-score=4") {
+		t.Fatalf("the plain list or its global bias was not applied: %+v", status)
+	}
+	for _, argument := range process.command.Args {
+		if path, ok := strings.CutPrefix(argument, "--hotwords-file="); ok { generated = path }
+	}
+	if data, err := os.ReadFile(generated); err != nil || len(data) == 0 || strings.Contains(string(data), ":") {
+		t.Fatalf("the resident server must retain its token file without individual scores: %q, %v", data, err)
 	}
 	if capabilities.hotWordsReport && (status.Mode != "loaded" || status.Loaded == 0) {
 		t.Fatalf("hot words not confirmed: %+v", status)

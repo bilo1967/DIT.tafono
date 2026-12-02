@@ -68,9 +68,9 @@ func TestCompileHotWordsPreservesWrittenCaseAndReportsUnrepresentableEntries(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	words := config.HotWords{Text: "DIT :4.0\n\ndit", Boost: 2}
+	words := config.HotWords{Text: "DIT\n\ndit", Boost: 2}
 	rows, generated, count := compileHotWords(words, tokens)
-	if count != 3 || len(rows) != 2 || rows[0].Score != 4 || rows[0].Sequences[0] != "▁DIT" {
+	if count != 3 || len(rows) != 2 || rows[0].Score != 2 || rows[0].Sequences[0] != "▁DIT" || strings.Contains(generated, ":") {
 		t.Fatalf("unexpected compiled phrases: %v, %q, %d", rows, generated, count)
 	}
 	if rows[1].Line != 3 || rows[1].Error == "" || strings.Contains(generated, "dit") {

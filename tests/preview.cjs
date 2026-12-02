@@ -176,7 +176,7 @@ async function main() {
                 case "Catalog": return catalog;
                 case "State": return {...state, hotWords: {
                   mode: "loaded", model: "it64", vocabularySize: 650, loaded: 2,
-                  entries: [{line: 1, phrase: "Università", score: 2.5, sequences: ["▁Uni vers ità", "▁Un iver sità"]},
+                  entries: [{line: 1, phrase: "Università", score: 1.5, sequences: ["▁Uni vers ità", "▁Un iver sità"]},
                     {line: 2, phrase: "!", score: 1.5, error: "The active model cannot represent this spelling."}]
                 }};
                 case "Select": state.pending = id; state.phase = "downloading"; state.revision++; return;
@@ -252,16 +252,30 @@ async function main() {
       }
       const hotwordsTab = settings.getByRole("tab", {name: "Hot words"});
       const phrases = settings.getByRole("textbox", {name: "Words and phrases"});
-      const boost = settings.getByRole("spinbutton", {name: "Default boost"});
+      const boost = settings.getByRole("slider", {name: "Bias", exact: true});
+      const boostValue = settings.locator("#hotwords-boost-value");
       await hotwordsTab.click();
       assert.equal(await replacements.first().isVisible(), false);
       await settings.getByText("Model status", {exact: true}).click();
       await settings.getByText("1 of 2 entries loaded", {exact: false}).waitFor();
       await settings.getByText("The active model cannot represent this spelling.", {exact: false}).waitFor();
+      assert.equal(await settings.locator("#hotwords-results li").first().innerText(), "1. Università · ▁Uni vers ità / ▁Un iver sità");
       assert.ok(await settings.getByRole("button", {name: "Save", exact: true}).evaluate(button => button.getBoundingClientRect().bottom <= innerHeight));
       assert.equal(await boost.inputValue(), "1.5");
-      await boost.fill("1.8");
-      await phrases.fill("respeaking\nUniversità di Bologna :2.5");
+      assert.equal(await boost.getAttribute("min"), "0.1");
+      assert.equal(await boost.getAttribute("max"), "10");
+      assert.equal(await boost.getAttribute("step"), "0.1");
+      assert.equal(await boostValue.innerText(), "1.5");
+      for (let step = 0; step < 3; step++) await boost.press("ArrowRight");
+      assert.equal(await boost.inputValue(), "1.8");
+      assert.equal(await boostValue.innerText(), "1.8");
+      const hotwordList = "respeaking\nUniversità di Bologna\nGabriele Carioli";
+      await phrases.fill(hotwordList);
+      await hotwordsTab.press("ArrowLeft");
+      assert.equal(await replacements.first().isVisible(), true);
+      await settings.getByRole("tab", {name: "Voice Commands"}).press("ArrowRight");
+      assert.equal(await phrases.inputValue(), hotwordList);
+      assert.equal(await boost.inputValue(), "1.8");
       await settings.getByRole("button", {name: "Save", exact: true}).click();
       await settings.getByRole("dialog", {name: "Voice Commands"}).waitFor({state: "hidden"});
       assert.equal(await settings.evaluate(() => localStorage.getItem("test.hotwords-reloaded")), "yes");
@@ -273,7 +287,29 @@ async function main() {
         ["\\n", ...escapeCases.map(({typed}) => typed)]);
       await hotwordsTab.click();
       assert.equal(await boost.inputValue(), "1.8");
-      assert.equal(await phrases.inputValue(), "respeaking\nUniversità di Bologna :2.5");
+      assert.equal(await boostValue.innerText(), "1.8");
+      assert.equal(await phrases.inputValue(), hotwordList);
+
+      checkpoint = "hotwords-legacy-bias";
+      for (const legacyBoost of [12.345, 0.05]) {
+        await settings.evaluate(({text, boost}) => {
+          localStorage.setItem("test.hotwords", JSON.stringify({text, boost}));
+          localStorage.removeItem("test.hotwords-reloaded");
+        }, {text: hotwordList, boost: legacyBoost});
+        await settings.reload();
+        await replacements.first().waitFor();
+        await hotwordsTab.click();
+        assert.equal(await boost.inputValue(), String(legacyBoost));
+        assert.equal(await boostValue.innerText(), String(legacyBoost));
+        assert.equal(await boost.getAttribute("step"), "any");
+        await settings.getByRole("tab", {name: "Voice Commands"}).click();
+        await settings.getByRole("textbox", {name: "Spoken phrase"}).first().fill("a capo " + legacyBoost);
+        await settings.getByRole("button", {name: "Save", exact: true}).click();
+        await settings.getByRole("dialog", {name: "Voice Commands"}).waitFor({state: "hidden"});
+        assert.deepEqual(await settings.evaluate(() => JSON.parse(localStorage.getItem("test.hotwords"))),
+          {text: hotwordList, boost: legacyBoost});
+        assert.equal(await settings.evaluate(() => localStorage.getItem("test.hotwords-reloaded")), null);
+      }
       await settings.close();
 
       checkpoint = "latched-microphone";

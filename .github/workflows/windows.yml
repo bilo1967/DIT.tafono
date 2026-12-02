@@ -34,8 +34,8 @@ jobs:
           $url = $env:KROKO_RUNTIME_URL
           $sha256 = $env:KROKO_RUNTIME_SHA256
           if (!$url -and !$sha256) {
-            $url = 'https://github.com/bilo1967/LS.DIT/releases/download/kroko-pro-runtime-1.12.9-windows-x64-loopback/Kroko-Pro-Windows-runtime-1.12.9-loopback.tar.gz'
-            $sha256 = '0ecf19549f9781b76216f2f8abe74d52999e0ab7fec0bf230c2df5fa3a9ce4db'
+            $url = 'https://github.com/bilo1967/DIT.tafono/releases/download/kroko-pro-1.12.9-hotwords-724f9d99a9f6/Kroko-Pro-Windows-runtime-1.12.9-hotwords.tar.gz'
+            $sha256 = '7d559f58cc9073d791cd4850aa608411c30acdafc26c5b23c968b355306ab6fd'
           }
           if ($url -notmatch '^https://' -or $sha256 -notmatch '^[a-fA-F0-9]{64}$') {
             throw 'Set both the HTTPS runtime archive URL and its SHA-256.'
@@ -51,29 +51,39 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $redist = 'dist/kroko-pro/vc_redist.x64.exe'
           if (Test-Path -LiteralPath $redist -PathType Leaf) { Remove-Item -LiteralPath $redist }
-          foreach ($file in 'kroko-onnx-online-websocket-server.exe', 'libssl-3-x64.dll', 'libcrypto-3-x64.dll') {
+          foreach ($file in 'kroko-onnx-online-websocket-server.exe', 'onnxruntime.dll', 'libssl-3-x64.dll', 'libcrypto-3-x64.dll') {
             if (!(Test-Path (Join-Path dist/kroko-pro $file))) { throw "Missing Kroko Pro runtime file: $file" }
           }
+          $server = (Resolve-Path dist/kroko-pro/kroko-onnx-online-websocket-server.exe).Path
+          $helpText = & $server --help 2>&1 | Out-String
+          if ($helpText -notmatch '--export-tokens' -or $helpText -notmatch '--hotwords-report-file') {
+            throw 'The packaged Kroko runtime must support token export and hotword diagnostics.'
+          }
+          $LASTEXITCODE = 0
           Copy-Item licenses dist/ -Recurse
           Copy-Item README.md dist/README.txt
           'DIT.tafono Portable initializes portable configuration here on first launch.' | Set-Content dist/config/README.txt
           'Kroko models are downloaded here on first use.' | Set-Content dist/models/README.txt
+      - name: Smoke test Community on the resident Kroko server
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[kroko smoke]')
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $smokeRoot = Join-Path $env:RUNNER_TEMP 'dit-tafono-smoke'
+          New-Item -ItemType Directory -Force $smokeRoot | Out-Null
+          Copy-Item dist/* $smokeRoot -Recurse
+          $env:DIT_TAFONO_KROKO_SMOKE = $smokeRoot
+          $env:DIT_TAFONO_REQUIRE_HOTWORDS_RUNTIME = '1'
+          '{"--log-file":"config/kroko smoke.log","--num-threads":1}' | Set-Content -Encoding utf8NoBOM (Join-Path $smokeRoot 'kroko-pro/parameters.json')
+          go test -mod=mod -timeout 5m -v -run '^TestCommunityOnResidentKrokoServer$' ./internal/kroko
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path (Join-Path $smokeRoot 'config/kroko smoke.log') -PathType Leaf)) {
+            throw 'Kroko did not resolve the extra log path relative to the application'
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: DIT.tafono-windows-amd64
           path: dist/
           if-no-files-found: error
-
-      - name: Smoke test Community on the resident Kroko server
-        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[kroko smoke]')
-        run: |
-          $env:DIT_TAFONO_KROKO_SMOKE = (Resolve-Path dist).Path
-          '{"--log-file":"config/kroko smoke.log","--num-threads":1}' | Set-Content -Encoding utf8NoBOM dist/kroko-pro/parameters.json
-          go test -mod=mod -timeout 5m -v -run '^TestCommunityOnResidentKrokoServer$' ./internal/kroko
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (!(Test-Path 'dist/config/kroko smoke.log' -PathType Leaf)) {
-            throw 'Kroko did not resolve the extra log path relative to the application'
-          }
 
   preview:
     runs-on: windows-latest
