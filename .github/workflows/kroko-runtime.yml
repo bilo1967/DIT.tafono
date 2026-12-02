@@ -125,10 +125,15 @@ jobs:
         id: server
         timeout-minutes: 25
         run: |
+          # The upstream configure script creates this header in its container.
+          # The compile container also needs it at the path recorded by Ninja.
+          mkdir -p .kroko-build/include-shims/bits
+          test -e .kroko-build/include-shims/bits/stdc++.h || touch .kroko-build/include-shims/bits/stdc++.h
           docker run --rm --user "$(id -u):$(id -g)" --entrypoint cmake \
             -e NINJA_STATUS="[%f/%t] " \
             -v "$PWD/upstream-kroko:/src:ro" -v "$PWD/.kroko-build:/tmp/build-windows" \
             -v "$PWD/.kroko-openssl/x64:/opt/openssl-win64/app:ro" \
+            -v "$PWD/.kroko-build/include-shims:/tmp/include-shims:ro" \
             kroko-windows-builder:local --build /tmp/build-windows \
             --target kroko-onnx-online-websocket-server --parallel 2
       - name: Save Ninja objects for subsequent attempts
