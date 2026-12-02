@@ -28,19 +28,11 @@ dockerfile = (
     + "    python3 " + "\\" + "\n && rm -rf /var/lib/apt/lists/*"
     + dockerfile[end:]
 )
-dockerfile = replace_once(
-    dockerfile,
-    "for v in 3_6_2 3_6_1 3_5_4 3_5_3",
-    "for v in 3_6_5",
-)
-checksum = "002aa8442484cadb4e78841e67671f91a1eda78a63cf0837221dd33b726edff0"
-dockerfile = replace_once(
-    dockerfile,
-    " && msiextract",
-    f' && echo "{checksum}  openssl.msi" | sha256sum -c - ' + "\\" + "\n && msiextract",
-)
+dockerfile = replace_once(dockerfile, "curl -sLo /tmp/cmake.tar.gz", "curl -fsSL --retry 2 --connect-timeout 10 --max-time 120 -o /tmp/cmake.tar.gz")
+dockerfile = replace_once(dockerfile, "curl -sLo xwin.tar.gz", "curl -fsSL --retry 2 --connect-timeout 10 --max-time 120 -o xwin.tar.gz")
 dockerfile = remove_section(dockerfile, "# Cache Microsoft's VC++", "ENV XWIN_DIR")
 dockerfile = remove_section(dockerfile, "# Windows CPython target", "# Sherpa-onnx's cmake/show-info")
+dockerfile = remove_section(dockerfile, "# Windows-native OpenSSL", "ENV OPENSSL_ROOT_DIR")
 dockerfile = dockerfile[:dockerfile.index("COPY in_windows_container.sh")]
 (output / "Dockerfile").write_bytes(dockerfile.encode("utf-8"))
 
