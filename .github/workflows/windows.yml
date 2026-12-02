@@ -9,8 +9,12 @@ permissions:
   contents: read
 
 jobs:
+  runtime:
+    uses: ./.github/workflows/kroko-runtime.yml
+
   build:
     runs-on: windows-latest
+    needs: runtime
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -25,27 +29,14 @@ jobs:
         run: ./scripts/build-windows.ps1 -BuildNumber $env:GITHUB_RUN_NUMBER
       - name: Build original input test
         run: go build -mod=mod -trimpath -tags inputtest -o DIT.tafono-inputtest.exe ./cmd/dit-tafono
+      - uses: actions/download-artifact@v4
+        with:
+          name: Kroko-Windows-runtime
+          path: dist/kroko-pro
       - name: Stage portable package
         run: |
           $ErrorActionPreference = 'Stop'
-          $archive = 'Kroko-Pro-Windows-runtime-1.12.9-loopback.tar.gz'
-          $base = 'https://github.com/bilo1967/LS.DIT/releases/download/kroko-pro-runtime-1.12.9-windows-x64-loopback'
-          Invoke-WebRequest -Uri "$base/$archive" -OutFile $archive
-          $expected = '0ecf19549f9781b76216f2f8abe74d52999e0ab7fec0bf230c2df5fa3a9ce4db'
-          if ((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) {
-            throw 'Kroko Pro runtime checksum mismatch'
-          }
-          New-Item -ItemType Directory -Force dist/kroko-pro, dist/config, dist/models | Out-Null
-          tar -xzf $archive -C dist/kroko-pro
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          # Windows can use the installed Visual C++ runtime. The optional
-          # Microsoft installer is available separately from the README.
-          $redist = 'dist/kroko-pro/vc_redist.x64.exe'
-          if (Test-Path $redist -PathType Leaf) {
-            $bytes = (Get-Item $redist).Length
-            Remove-Item -LiteralPath $redist
-            Write-Host "Omitted standalone Visual C++ installer ($bytes bytes)"
-          }
+          New-Item -ItemType Directory -Force dist/config, dist/models | Out-Null
           foreach ($file in 'kroko-onnx-online-websocket-server.exe', 'libssl-3-x64.dll', 'libcrypto-3-x64.dll') {
             if (!(Test-Path (Join-Path dist/kroko-pro $file))) { throw "Missing Kroko Pro runtime file: $file" }
           }

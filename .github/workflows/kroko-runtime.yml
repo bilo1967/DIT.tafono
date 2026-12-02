@@ -1,0 +1,52 @@
+name: Kroko Windows runtime
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: runtime-cache
+        with:
+          path: kroko-runtime
+          key: kroko-windows-${{ hashFiles('scripts/kroko-hotwords.patch', '.github/workflows/kroko-runtime.yml') }}
+      - name: Build pinned Kroko Pro for Windows
+        if: steps.runtime-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone https://github.com/kroko-ai/kroko-onnx.git upstream-kroko
+          cd upstream-kroko
+          git checkout --detach f572b3b9494bef692142e05f3e1f0120845109b5
+          git submodule update --init --recursive
+          git apply ../scripts/kroko-hotwords.patch
+          # Match the Windows SDK and OpenSSL fixes from the LS.DIT runtime build.
+          sed -i 's/ARG XWIN_VERSION=0\.6\.5/ARG XWIN_VERSION=0.10.0/' Dockerfile.windows
+          grep -F 'ARG XWIN_VERSION=0.10.0' Dockerfile.windows
+          sed -i 's/for v in 3_6_2 3_6_1 3_5_4 3_5_3/for v in 3_6_5/' Dockerfile.windows
+          grep -F 'for v in 3_6_5' Dockerfile.windows
+          sed -i '/&& msiextract -C \/tmp\/openssl-msi openssl.msi/i\ \&\& echo "002aa8442484cadb4e78841e67671f91a1eda78a63cf0837221dd33b726edff0  openssl.msi" | sha256sum -c - \\' Dockerfile.windows
+          grep -F '002aa8442484cadb4e78841e67671f91a1eda78a63cf0837221dd33b726edff0' Dockerfile.windows
+          sed -i 's/rm -rf "\$host_out"/sudo rm -rf "\$host_out"/' build_windows.sh
+          ./build_windows.sh --variant pro > ../kroko-build.log 2>&1 || { tail -n 100 ../kroko-build.log; exit 1; }
+          mkdir -p ../kroko-runtime
+          cp -a release_artifacts/windows/bin-pro/. ../kroko-runtime/
+          find ../kroko-runtime -type f -iname 'vc_redist*.exe' -delete
+          git rev-parse HEAD > ../kroko-runtime/upstream-commit.txt
+          test -f ../kroko-runtime/kroko-onnx-online-websocket-server.exe
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: kroko-build-log
+          path: kroko-build.log
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kroko-Windows-runtime
+          path: kroko-runtime/
+          if-no-files-found: error

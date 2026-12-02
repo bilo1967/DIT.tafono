@@ -22,6 +22,7 @@ type ModelState struct {
 	Total int64 `json:"total"`
 	Error string `json:"error"`
 	Installed []string `json:"installed"`
+	HotWords HotWordsStatus `json:"hotWords"`
 }
 
 type ModelService struct {
@@ -36,6 +37,7 @@ type ModelService struct {
 	prepareDone chan struct{}
 	started bool
 	closing bool
+	reloadHotWords bool
 }
 
 // Register serves the local recognizer and its model controls.
@@ -70,6 +72,9 @@ func (s *ModelService) State() ModelState {
 func (s *ModelService) snapshot() ModelState {
 	state := s.state
 	state.Installed = append([]string{}, state.Installed...)
+	if s.current != nil {
+		state.HotWords = s.current.hotWords
+	}
 	return state
 }
 
@@ -107,6 +112,27 @@ func (s *ModelService) Select(id string) error {
 		s.start(model)
 		return nil
 	}
+}
+
+func (s *ModelService) ReloadHotWords() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closing {
+		return nil
+	}
+	if s.state.Pending != "" {
+		s.reloadHotWords = true
+		return nil
+	}
+	if s.state.Active == "" {
+		return nil
+	}
+	model, err := krokoModelForID(s.state.Active)
+	if err != nil {
+		return err
+	}
+	s.start(model)
+	return nil
 }
 
 // A download or preparation never replaces the selected model until it can
@@ -173,7 +199,13 @@ func (s *ModelService) prepare(ctx context.Context, model krokoModel) {
 	s.cancel = nil
 	s.state.Pending, s.state.Phase = "", ""
 	if err != nil && !errors.Is(err, context.Canceled) { s.state.Error = err.Error() }
+	queued := s.reloadHotWords
+	s.reloadHotWords = false
 	s.publish()
+	if queued && s.state.Active != "" {
+		active, _ := krokoModelForID(s.state.Active)
+		s.start(active)
+	}
 }
 
 func (s *ModelService) load(ctx context.Context, model krokoModel) (*krokoProcess, error) {

@@ -67,6 +67,8 @@ let runEntries = [];
 let device = loadSetting("device", "");
 let meterGain = 4;
 let commands = loadSetting("commands", initialCommands);
+const defaultHotWords = {text: "", boost: 1.5};
+let hotWords = loadSetting("hotwords", defaultHotWords);
 let nextSegmentID = 4;
 let historyVersion = 0;
 let history = demo ? [
@@ -619,10 +621,73 @@ async function submitPanelChange(action, value) {
   return true;
 }
 
+const commandTabs = $$(".command-tabs [role=tab]");
+const hotWordsText = $("#hotwords-text");
+const hotWordsBoost = $("#hotwords-boost");
+let hotWordsRevision = -1;
+
+function renderHotWordsStatus(state) {
+  if (state.revision < hotWordsRevision) return;
+  hotWordsRevision = state.revision;
+  const status = state.hotWords || {};
+  const box = $("#hotwords-status");
+  const entries = status.entries || [];
+  box.hidden = false;
+  const messages = [];
+  if (state.pending) messages.push("Preparing model…");
+  else if (state.error) messages.push(state.error);
+  if (status.model) {
+    messages.push(status.model + (status.vocabularySize ? ` · ${status.vocabularySize} tokens` : ""));
+    if (status.mode === "loaded") {
+      messages.push(`${entries.filter(entry => !entry.error).length} of ${entries.length} entries loaded (${status.loaded} token sequences).`);
+    } else if (status.mode === "manual") {
+      messages.push("Kroko parameters override this list.");
+    } else if (status.mode === "off") {
+      messages.push("No hot words configured.");
+    }
+  } else if (!state.pending && !state.error) {
+    messages.push("No active model.");
+  }
+  if (status.vocabularyWarning) messages.push(status.vocabularyWarning);
+  if (status.error) messages.push(status.error);
+  $("#hotwords-report").textContent = messages.join(" ");
+  $("#hotwords-results").replaceChildren(...entries.map(entry => {
+    const item = document.createElement("li");
+    item.textContent = `${entry.line}. ${entry.phrase} · ${entry.score} · ${entry.error || entry.sequences.join(" / ")}`;
+    return item;
+  }));
+}
+
+function selectCommandTab(tab) {
+  for (const candidate of commandTabs) {
+    const active = candidate === tab;
+    candidate.setAttribute("aria-selected", String(active));
+    candidate.tabIndex = active ? 0 : -1;
+    document.getElementById(candidate.getAttribute("aria-controls")).hidden = !active;
+  }
+}
+
+for (const tab of commandTabs) {
+  tab.onclick = () => selectCommandTab(tab);
+  tab.onkeydown = event => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const enabled = commandTabs.filter(candidate => !candidate.disabled);
+    const next = event.key === "Home" ? enabled[0] :
+      event.key === "End" ? enabled.at(-1) : enabled.find(candidate => candidate !== tab) || tab;
+    selectCommandTab(next);
+    next.focus();
+  };
+}
+
 function preparePanel(dialog) {
   if (dialog.id === "commands") {
     $("#command-rows").replaceChildren();
     commands.forEach(([phrase, output]) => addCommandRow(phrase, output));
+    hotWordsText.value = hotWords?.text ?? "";
+    hotWordsBoost.value = hotWords?.boost ?? defaultHotWords.boost;
+    commandTabs[1].disabled = hotWords === null;
+    selectCommandTab(commandTabs[0]);
   }
   if (dialog.id === "settings") {
     loadDevices(externalPanel === "settings").catch(() => {});
@@ -723,12 +788,45 @@ $("#reopen").onclick = () => {
 $("#add-command").onclick = () => addCommandRow().focus();
 $("#command-form").onsubmit = async event => {
   event.preventDefault();
+  const invalidCommand = $("#command-rows input:invalid");
+  if (invalidCommand) {
+    selectCommandTab(commandTabs[0]);
+    invalidCommand.reportValidity();
+    return;
+  }
   const rows = $$(".command-row").map(row => {
     const [spoken, replacement] = row.querySelectorAll("input");
     const output = replacement.value.replace(/\\([nt\\])/g, (_, key) => commandEscapes[key]);
     return [spoken.value, output];
   });
-  if (await submitPanelChange("commands", rows)) closePanel();
+  const boost = hotWordsBoost.valueAsNumber;
+  if (hotWords && !(boost > 0 && Number.isFinite(boost))) {
+    selectCommandTab(commandTabs[1]);
+    hotWordsBoost.setCustomValidity("Enter a positive boost.");
+    hotWordsBoost.reportValidity();
+    hotWordsBoost.setCustomValidity("");
+    return;
+  }
+  const editedHotWords = {text: hotWordsText.value.trim(), boost};
+  const commandsChanged = JSON.stringify(rows) !== JSON.stringify(commands);
+  const save = event.submitter || $("#command-form button[type=submit]");
+  save.disabled = true;
+  try {
+    if (hotWords && (editedHotWords.text !== hotWords.text || editedHotWords.boost !== hotWords.boost)) {
+      if (externalPanel) {
+        await runtime.Call.ByName(services.config + "SaveHotWords", editedHotWords);
+        await runtime.Call.ByName(services.models + "ReloadHotWords");
+      } else saveSetting("hotwords", editedHotWords);
+      hotWords = editedHotWords;
+    }
+    if (commandsChanged && !await submitPanelChange("commands", rows)) return;
+    closePanel();
+  } catch (error) {
+    selectCommandTab(commandTabs[1]);
+    showNotice(String(error.message || error));
+  } finally {
+    save.disabled = false;
+  }
 };
 $("#clear-history").onclick = async () => {
   if (await submitPanelChange("clear", null)) $("#history [data-dismiss]").focus();
@@ -791,6 +889,11 @@ if (externalPanel) {
     runtime = await import("/wails/runtime.js");
     const state = JSON.parse(await runtime.Call.ByName(services.window + "PanelState"));
     ({demo, device, commands, history, historyVersion} = state);
+    if (externalPanel === "commands") {
+      hotWords = await runtime.Call.ByName(services.config + "LoadHotWords").catch(() => null);
+      runtime.Events.On("taf:models", event => renderHotWordsStatus(event.data));
+      runtime.Call.ByName(services.models + "State").then(renderHotWordsStatus).catch(() => {});
+    }
     if (externalPanel === "settings") {
       hasProKey = await runtime.Call.ByName(services.config + "HasProKey").catch(() => false);
       await connectModels();
@@ -806,6 +909,7 @@ if (externalPanel) {
     renderHistory();
     preparePanel(dialog);
     dialog.show();
+    if (externalPanel === "commands" && hotWords === null) showNotice("Could not load hot words.");
     dialog.querySelector("[data-dismiss]").focus();
     if (externalPanel === "history") {
       runtime.Events.On("taf:panel-history", event => {

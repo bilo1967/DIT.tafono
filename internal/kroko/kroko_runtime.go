@@ -24,6 +24,7 @@ type krokoProcess struct {
 	command *exec.Cmd
 	address string
 	done chan struct{}
+	hotWords HotWordsStatus
 }
 
 func (p *krokoProcess) close() {
@@ -42,6 +43,19 @@ func startKrokoProcess(ctx context.Context, base string, model krokoModel, cfg K
 	if _, err := os.Stat(binaryPath); err != nil { return nil, fmt.Errorf("local Kroko runtime: %w", err) }
 	extraArgs, err := loadKrokoParameters(base)
 	if err != nil { return nil, err }
+	var key string
+	if model.Pro {
+		key, err = config.ReadKrokoProKey()
+		if err != nil { return nil, err }
+	}
+	vocabulary, vocabularyErr := loadModelVocabulary(ctx, model, base, binaryPath, key)
+	status := HotWordsStatus{Model: model.ID, Mode: "off", VocabularySize: len(vocabulary)}
+	if vocabularyErr != nil {
+		status.VocabularyWarning = vocabularyErr.Error()
+	}
+	extraArgs, report, expected, cleanup := prepareHotWords(base, filepath.Dir(model.path(base)), extraArgs, vocabulary, &status)
+	defer cleanup()
+	if err := ctx.Err(); err != nil { return nil, err }
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil { return nil, err }
 	port := listener.Addr().(*net.TCPAddr).Port
@@ -49,9 +63,7 @@ func startKrokoProcess(ctx context.Context, base string, model krokoModel, cfg K
 	args := []string{fmt.Sprintf("--port=%d", port), "--model=" + model.path(base)}
 	args = append(args, krokoProEndpointArgs(cfg)...)
 	if model.Pro {
-		key, err := config.ReadKrokoProKey()
-		if err != nil { return nil, err }
-		args = append(args, "--key="+key)
+		args = append(args, "--key="+key, "--print-args=false")
 	}
 	if err := ctx.Err(); err != nil { return nil, err }
 	args = append(args, extraArgs...)
@@ -76,6 +88,10 @@ func startKrokoProcess(ctx context.Context, base string, model krokoModel, cfg K
 		if err == nil {
 			_ = socket.WriteControl(websocket.CloseMessage, nil, time.Now().Add(time.Second))
 			_ = socket.Close()
+			if report != "" {
+				confirmHotWords(report, expected, &status)
+			}
+			process.hotWords = status
 			return process, nil
 		}
 		select {

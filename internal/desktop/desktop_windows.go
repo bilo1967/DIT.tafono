@@ -42,6 +42,7 @@ type WindowService struct {
 	window     *application.WebviewWindow
 	hotkeyOnce sync.Once
 	lastShape  atomic.Uint64
+	compact    atomic.Bool
 	overlay overlayWindow
 	panelMu    sync.Mutex
 	panel      *application.WebviewWindow
@@ -85,6 +86,7 @@ func Run() error {
 	})
 	kroko.Register(app, filepath.Dir(filepath.Dir(prefs)))
 	service := &WindowService{app: app, panelViews: make(map[string]*application.WebviewWindow)}
+	service.compact.Store(true)
 	app.RegisterService(application.NewService(service))
 	app.OnShutdown(service.overlay.close)
 	service.window = app.Window.NewWithOptions(application.WebviewWindowOptions{
@@ -112,6 +114,7 @@ func (s *WindowService) BuildNumber() string { return buildNumber }
 
 // SetCompact preserves window position where possible and fits the new size on screen.
 func (s *WindowService) SetCompact(compact bool) {
+	s.compact.Store(compact)
 	width, height := fullWidth, fullHeight
 	if compact {
 		width, height = compactWidth, compactHeight
@@ -176,6 +179,12 @@ func (s *WindowService) startHotkey() {
 				return
 			}
 			if event.started {
+				s.panelMu.Lock()
+				panelOpen := s.panel != nil
+				s.panelMu.Unlock()
+				if panelOpen {
+					return
+				}
 				target := currentFocus()
 				s.focusMu.Lock()
 				s.pushTarget = target
@@ -202,5 +211,6 @@ func (s *WindowService) Copy(text string) error {
 }
 
 func (s *WindowService) Quit() {
+	s.overlay.close()
 	s.app.Quit()
 }

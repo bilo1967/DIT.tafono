@@ -17,7 +17,7 @@ func (s *WindowService) OpenPanel(name, state string) error {
 	case "settings":
 		title, height = "Settings", 645
 	case "commands":
-		title, height = "Voice Commands", 460
+		title, height = "Voice Commands and Hot Words", 505
 	case "history":
 		title, height = "Clipboard", 480
 	default:
@@ -74,8 +74,9 @@ func (s *WindowService) OpenPanel(name, state string) error {
 		modal.SetURL(url)
 	}
 	s.panel = modal
-	s.window.AttachModal(modal)
 	modal.Show()
+	modal.SetAlwaysOnTop(s.compact.Load())
+	s.window.AttachModal(modal)
 	modal.Focus()
 	return nil
 }

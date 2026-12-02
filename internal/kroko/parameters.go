@@ -44,7 +44,7 @@ func loadKrokoParameters(base string) ([]string, error) {
 		}
 		option := strings.ReplaceAll(strings.ToLower(name), "_", "-")
 		switch option {
-		case "--port", "--model", "--key":
+		case "--port", "--model", "--key", "--export-tokens", "--hotwords-report-file":
 			return nil, fmt.Errorf("%s: %s is managed by DIT.tafono", filename, option)
 		}
 		if seen[option] {

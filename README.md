@@ -17,8 +17,8 @@ To adjust all microphone activity meters, close the app, edit `"meterGain": 4` i
 
 | Path | Contents |
 | --- | --- |
-| `config/` | Portable preferences, voice commands, Kroko settings and optional Pro key |
-| `models/` | Original model archives downloaded on demand |
+| `config/` | Portable preferences, voice commands, hot words, Kroko settings and optional Pro key |
+| `models/` | Model archives downloaded on first use and per-model vocabulary caches |
 | `kroko-pro/` | Shared loopback Kroko server and its runtime DLLs |
 | `licenses/` | Model attribution |
 
@@ -26,9 +26,15 @@ Earlier Community builds cached extracted files. This version downloads the orig
 
 If the local Kroko server cannot start because the Visual C++ runtime is missing, install the [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vc14/vc_redist.x64.exe), then restart DIT.tafono Portable. Windows uses an existing compatible installation when available.
 
+## Hot words
+
+Open **Voice Commands**, then **Hot words**. Enter one name, acronym or phrase per line. An optional boost after the phrase, such as `Università di Bologna :2.5`, overrides **Default boost**. **Save** reloads the active model after any dictation in progress and applies the saved list when switching models. Reopen **Model status** to check the active model, accepted entries, token sequences, and rejected spellings.
+
+The portable download contains no model weights. On first activation the app saves a `.vocabulary.json` file beside the model, including its SHA-256. It reads Community tables directly and asks the licensed runtime to export Pro tables after activation. Existing model archives are handled by the same path. The tables store token IDs. Original SentencePiece scores and merge rules are separate data. The app supplies up to three valid token sequences per entry to the decoder and reports which sequences the runtime has loaded.
+
 ## Extra Kroko parameters
 
-Create `kroko-pro/parameters.json` to pass extra server options to any model. Use strings, numbers or booleans. Options in this file take precedence over the app's decoding defaults. DIT.tafono manages `--port`, `--model` and `--key`.
+Create `kroko-pro/parameters.json` to pass extra server options to any model. Use strings, numbers or booleans. An explicit `--hotwords-file` or `--config` selects manual hot words configuration. With the editor's hot words active, the app configures the decoding method, token format, and input file for the generated list. DIT.tafono manages `--port`, `--model`, `--key`, `--export-tokens` and `--hotwords-report-file`.
 
 ```json
 {

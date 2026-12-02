@@ -161,6 +161,12 @@ async function main() {
                   if (name !== "github.com/bilo1967/DIT.tafono/internal/desktop.WindowService.BuildNumber") throw Error(name);
                   return "123";
                 case "HasProKey": return false;
+                case "LoadHotWords":
+                  return JSON.parse(localStorage.getItem("test.hotwords") || "null") || {text: "", boost: 1.5};
+                case "SaveHotWords":
+                  localStorage.setItem("test.hotwords", JSON.stringify(id));
+                  return;
+                case "ReloadHotWords": localStorage.setItem("test.hotwords-reloaded", "yes"); return;
                 case "Save":
                   if (name !== "github.com/bilo1967/DIT.tafono/internal/config.VoiceCommandsService.Save") throw Error(name);
                   localStorage.setItem("test.commands", JSON.stringify(id));
@@ -168,7 +174,11 @@ async function main() {
                 case "PanelChange": return;
                 case "ClosePanel": document.querySelector("#commands").close(); return;
                 case "Catalog": return catalog;
-                case "State": return {...state};
+                case "State": return {...state, hotWords: {
+                  mode: "loaded", model: "it64", vocabularySize: 650, loaded: 2,
+                  entries: [{line: 1, phrase: "Università", score: 2.5, sequences: ["▁Uni vers ità", "▁Un iver sità"]},
+                    {line: 2, phrase: "!", score: 1.5, error: "The active model cannot represent this spelling."}]
+                }};
                 case "Select": state.pending = id; state.phase = "downloading"; state.revision++; return;
                 case "Cancel": state.pending = ""; state.phase = ""; state.revision++; return;
                 default: throw Error(name);
@@ -240,14 +250,30 @@ async function main() {
         await settings.getByRole("textbox", {name: "Spoken phrase"}).last().fill(t);
         await replacements.last().fill(typed);
       }
+      const hotwordsTab = settings.getByRole("tab", {name: "Hot words"});
+      const phrases = settings.getByRole("textbox", {name: "Words and phrases"});
+      const boost = settings.getByRole("spinbutton", {name: "Default boost"});
+      await hotwordsTab.click();
+      assert.equal(await replacements.first().isVisible(), false);
+      await settings.getByText("Model status", {exact: true}).click();
+      await settings.getByText("1 of 2 entries loaded", {exact: false}).waitFor();
+      await settings.getByText("The active model cannot represent this spelling.", {exact: false}).waitFor();
+      assert.ok(await settings.getByRole("button", {name: "Save", exact: true}).evaluate(button => button.getBoundingClientRect().bottom <= innerHeight));
+      assert.equal(await boost.inputValue(), "1.5");
+      await boost.fill("1.8");
+      await phrases.fill("respeaking\nUniversità di Bologna :2.5");
       await settings.getByRole("button", {name: "Save", exact: true}).click();
       await settings.getByRole("dialog", {name: "Voice Commands"}).waitFor({state: "hidden"});
+      assert.equal(await settings.evaluate(() => localStorage.getItem("test.hotwords-reloaded")), "yes");
       const nativeCommands = await settings.evaluate(() => JSON.parse(localStorage.getItem("test.commands")));
       assert.deepEqual(nativeCommands, [{t: "a capo", r: "\n"}, ...escapeCases.map(({t, r}) => ({t, r}))]);
       await settings.reload();
       await replacements.first().waitFor();
       assert.deepEqual(await replacements.evaluateAll(inputs => inputs.map(input => input.value)),
         ["\\n", ...escapeCases.map(({typed}) => typed)]);
+      await hotwordsTab.click();
+      assert.equal(await boost.inputValue(), "1.8");
+      assert.equal(await phrases.inputValue(), "respeaking\nUniversità di Bologna :2.5");
       await settings.close();
 
       checkpoint = "latched-microphone";
