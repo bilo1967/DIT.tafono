@@ -66,10 +66,27 @@ jobs:
           curl --fail --location --show-error --retry 2 --connect-timeout 10 \
             --max-time 75 --retry-max-time 180 "$OPENSSL_URL" -o "$archive"
           printf '%s  %s\n' "$OPENSSL_SHA256" "$archive" | sha256sum -c -
-          unzip -q "$archive" -d .kroko-openssl 'LICENSE.txt' 'x64/include/*' \
-            'x64/lib/libcrypto.lib' 'x64/lib/libssl.lib' \
-            'x64/bin/libcrypto-3-x64.dll' 'x64/bin/libssl-3-x64.dll'
-          test -s .kroko-openssl/x64/include/openssl/ssl.h
+          python3 - "$archive" <<'PY'
+          import sys
+          from zipfile import ZipFile
+
+          required = {
+              "LICENSE.txt",
+              "x64/include/openssl/ssl.h",
+              "x64/lib/libcrypto.lib",
+              "x64/lib/libssl.lib",
+              "x64/bin/libcrypto-3-x64.dll",
+              "x64/bin/libssl-3-x64.dll",
+          }
+          with ZipFile(sys.argv[1]) as archive:
+              for name in sorted(required):
+                  if not archive.getinfo(name).file_size:
+                      raise ValueError(f"Empty OpenSSL file: {name}")
+              archive.extractall(".kroko-openssl", [
+                  name for name in archive.namelist()
+                  if name in required or name.startswith("x64/include/")
+              ])
+          PY
       - name: Save OpenSSL for subsequent attempts
         if: steps.openssl-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
