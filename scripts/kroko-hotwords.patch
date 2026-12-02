@@ -77,18 +77,19 @@ index 1bf3fbde..a7d01134 100644
    auto recognizer_config = config_.decoder_config.recognizer_config;
    int32_t warm_up = recognizer_config.model_config.warm_up;
 diff --git a/sherpa-onnx/csrc/online-websocket-server.cc b/sherpa-onnx/csrc/online-websocket-server.cc
-index 12dcc0e7..4aa45ef0 100644
+index 12dcc0e7..13e2a55d 100644
 --- a/sherpa-onnx/csrc/online-websocket-server.cc
 +++ b/sherpa-onnx/csrc/online-websocket-server.cc
-@@ -3,6 +3,7 @@
+@@ -3,6 +3,8 @@
  // Copyright (c)  2022-2023  Xiaomi Corporation
  
  #include <chrono>
++#include <cstdlib>
 +#include <fstream>
  #include <thread>
  
  #include "asio.hpp"
-@@ -11,6 +12,13 @@
+@@ -11,6 +13,13 @@
  #include "sherpa-onnx/csrc/parse-options.h"
  #include "sherpa-onnx/csrc/httplib.h"
  
@@ -102,7 +103,7 @@ index 12dcc0e7..4aa45ef0 100644
  const char* banafo_help = R"(
  
  Automatic speech recognition using websocket.
-@@ -110,6 +118,11 @@ int32_t main(int32_t argc, char *argv[]) {
+@@ -110,6 +119,11 @@ int32_t main(int32_t argc, char *argv[]) {
  #endif
  
    sherpa_onnx::OnlineWebsocketServerConfig config;
@@ -114,7 +115,7 @@ index 12dcc0e7..4aa45ef0 100644
  
    // the server will listen on this port
    int32_t port = 6006;
-@@ -150,6 +163,17 @@ int32_t main(int32_t argc, char *argv[]) {
+@@ -150,6 +164,19 @@ int32_t main(int32_t argc, char *argv[]) {
      exit(EXIT_FAILURE);
    }
  
@@ -125,7 +126,9 @@ index 12dcc0e7..4aa45ef0 100644
 +    std::ofstream out(export_tokens, std::ios::binary | std::ios::trunc);
 +    out.write(tokens.data(), tokens.size());
 +    out.close();
-+    return out && !tokens.empty() ? EXIT_SUCCESS : EXIT_FAILURE;
++    // The licensed loader keeps a WebSocket and threads alive for the
++    // resident server. This command has finished once the file is closed.
++    std::_Exit(out && !tokens.empty() ? EXIT_SUCCESS : EXIT_FAILURE);
 +  }
 +#endif
 +
