@@ -63,7 +63,12 @@ jobs:
         if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[kroko smoke]')
         run: |
           $env:DIT_TAFONO_KROKO_SMOKE = (Resolve-Path dist).Path
+          '{"--log-file":"config/kroko smoke.log","--num-threads":1}' | Set-Content -Encoding utf8NoBOM dist/kroko-pro/parameters.json
           go test -mod=mod -timeout 5m -v -run '^TestCommunityOnResidentKrokoServer$' ./internal/kroko
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path 'dist/config/kroko smoke.log' -PathType Leaf)) {
+            throw 'Kroko did not resolve the extra log path relative to the application'
+          }
 
   preview:
     runs-on: windows-latest

@@ -26,6 +26,20 @@ Earlier Community builds cached extracted files. This version downloads the orig
 
 If the local Kroko server cannot start because the Visual C++ runtime is missing, install the [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vc14/vc_redist.x64.exe), then restart DIT.tafono Portable. Windows uses an existing compatible installation when available.
 
+## Extra Kroko parameters
+
+Create `kroko-pro/parameters.json` to pass extra server options to any model. Use strings, numbers or booleans. Options in this file take precedence over the app's decoding defaults. DIT.tafono manages `--port`, `--model` and `--key`.
+
+```json
+{
+  "--decoding-method": "modified_beam_search",
+  "--hotwords-file": "config/hotwords.txt",
+  "--hotwords-score": 3.0
+}
+```
+
+Relative paths start in the directory containing `DIT.tafono.exe`. Use forward slashes in JSON, including on Windows, or escape each backslash as in `"config\\hotwords.txt"`. Changes take effect when the server next loads a model. Restart DIT.tafono to reload the current model.
+
 ## Go source layout
 
 - `cmd/dit-tafono/` contains the executable entry points.

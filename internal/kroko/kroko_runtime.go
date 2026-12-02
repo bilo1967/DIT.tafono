@@ -40,6 +40,8 @@ func (p *krokoProcess) connect(ctx context.Context) (*websocket.Conn, error) {
 func startKrokoProcess(ctx context.Context, base string, model krokoModel, cfg KrokoConfig) (*krokoProcess, error) {
 	binaryPath := filepath.Join(base, "kroko-pro", krokoServerName)
 	if _, err := os.Stat(binaryPath); err != nil { return nil, fmt.Errorf("local Kroko runtime: %w", err) }
+	extraArgs, err := loadKrokoParameters(base)
+	if err != nil { return nil, err }
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil { return nil, err }
 	port := listener.Addr().(*net.TCPAddr).Port
@@ -52,8 +54,12 @@ func startKrokoProcess(ctx context.Context, base string, model krokoModel, cfg K
 		args = append(args, "--key="+key)
 	}
 	if err := ctx.Err(); err != nil { return nil, err }
+	args = append(args, extraArgs...)
 	command := exec.Command(binaryPath, args...)
 	command.Dir = filepath.Dir(binaryPath)
+	if len(extraArgs) != 0 {
+		command.Dir = base
+	}
 	hideKrokoProConsole(command)
 	if err := command.Start(); err != nil { return nil, fmt.Errorf("starting local Kroko: %w", err) }
 	process := &krokoProcess{command: command, address: fmt.Sprintf("ws://127.0.0.1:%d", port), done: make(chan struct{})}
@@ -75,6 +81,9 @@ func startKrokoProcess(ctx context.Context, base string, model krokoModel, cfg K
 		select {
 		case <-tick.C:
 		case <-process.done:
+			if len(extraArgs) != 0 {
+				return nil, errors.New("Kroko exited while loading the model. Check kroko-pro/parameters.json, the model, runtime and Pro key.")
+			}
 			return nil, errors.New("Kroko exited while loading the model. Check the model, runtime and Pro key.")
 		case <-waitCtx.Done():
 			process.close()
