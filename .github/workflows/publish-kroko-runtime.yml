@@ -1,0 +1,112 @@
+name: Publish verified Kroko runtime
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [experimental/hotwords-integration]
+    paths:
+      - .github/workflows/publish-kroko-runtime.yml
+
+permissions:
+  actions: read
+  contents: write
+
+# Promote the already verified archive unchanged; native builds remain separate.
+env:
+  SOURCE_RUN_ID: '46971461012'
+  SOURCE_SHA: 724f9d99a9f6c7692371a4aa7de5b1d57f953598
+  RUNTIME_TAG: kroko-pro-1.12.9-hotwords-724f9d99a9f6
+  RUNTIME_ARCHIVE: Kroko-Pro-Windows-runtime-1.12.9-hotwords.tar.gz
+  RUNTIME_SHA256: 7d559f58cc9073d791cd4850aa608411c30acdafc26c5b23c968b355306ab6fd
+
+concurrency:
+  group: publish-kroko-runtime-724f9d99a9f6
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Confirm the source build and Windows verification
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID" > source-run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/jobs" > source-jobs.json
+          python3 - <<'PY'
+          import json, os
+          with open('source-run.json') as source:
+              run = json.load(source)
+          assert run['head_sha'] == os.environ['SOURCE_SHA'], 'Unexpected runtime source commit'
+          assert run['path'] == '.github/workflows/kroko-runtime.yml', 'Unexpected runtime workflow'
+          assert run['status'] == 'completed' and run['conclusion'] == 'success', 'Runtime build did not pass'
+          with open('source-jobs.json') as source:
+              jobs = json.load(source)['jobs']
+          assert any(job['name'] == 'verify' and job['conclusion'] == 'success' for job in jobs), 'Windows verification did not pass'
+          PY
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: Kroko-Windows-runtime
+          run-id: ${{ env.SOURCE_RUN_ID }}
+          github-token: ${{ github.token }}
+          path: runtime
+
+      - name: Check the pinned archive and package contents
+        working-directory: runtime
+        run: |
+          printf '%s  %s\n' "$RUNTIME_SHA256" "$RUNTIME_ARCHIVE" | sha256sum --check --strict -
+          sha256sum --check --strict "$RUNTIME_ARCHIVE.sha256"
+          python3 - <<'PY'
+          import os, tarfile
+          with tarfile.open(os.environ['RUNTIME_ARCHIVE'], 'r:gz') as archive:
+              files = {member.name.removeprefix('./') for member in archive.getmembers() if member.isfile()}
+          required = {'kroko-onnx-online-websocket-server.exe', 'onnxruntime.dll',
+                      'libssl-3-x64.dll', 'libcrypto-3-x64.dll', 'OPENSSL-LICENSE.txt',
+                      'upstream-commit.txt'}
+          assert required <= files, f'Missing runtime files: {required - files}'
+          assert not any(name.endswith('.data') for name in files), 'Model weights must not be packaged'
+          PY
+
+      - name: Save the runtime in a versioned prerelease
+        run: |
+          if gh release view "$RUNTIME_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,targetCommitish > existing-release.json; then
+            python3 - <<'PY'
+          import json, os
+          with open('existing-release.json') as source:
+              release = json.load(source)
+          assert release['isPrerelease'] and not release['isDraft'], 'Existing release has unexpected visibility'
+          assert release['targetCommitish'] == os.environ['SOURCE_SHA'], 'Existing release points to another commit'
+          PY
+            mkdir existing
+            gh release download "$RUNTIME_TAG" --repo "$GITHUB_REPOSITORY" --dir existing \
+              --pattern "$RUNTIME_ARCHIVE" --pattern "$RUNTIME_ARCHIVE.sha256"
+            (
+              cd existing
+              printf '%s  %s\n' "$RUNTIME_SHA256" "$RUNTIME_ARCHIVE" | sha256sum --check --strict -
+              sha256sum --check --strict "$RUNTIME_ARCHIVE.sha256"
+            )
+          else
+            cat > release-notes.md <<'NOTES'
+          Prebuilt Kroko Pro 1.12.9 runtime for Windows x64, used by DIT.tafono Portable.
+
+          - Binds the WebSocket server to 127.0.0.1.
+          - Exports model token tables with --export-tokens through the normal licensed loader.
+          - Accepts pre-tokenized hot words with --modeling-unit=tokens and a global --hotwords-score.
+          - Reports the number of loaded sequences with --hotwords-report-file.
+          - Includes CPU runtime DLLs. Models and Pro license keys are supplied separately.
+
+          This archive is copied unchanged from verified workflow run 46971461012.
+          The Windows verification and Community token export passed in that run.
+          Pro token export and cache reuse were also verified locally as recorded in the handover.
+
+          DIT.tafono patch commit: 724f9d99a9f6c7692371a4aa7de5b1d57f953598.
+          Upstream Kroko commit: f572b3b9494bef692142e05f3e1f0120845109b5.
+          Archive SHA-256: 7d559f58cc9073d791cd4850aa608411c30acdafc26c5b23c968b355306ab6fd.
+          NOTES
+            gh release create "$RUNTIME_TAG" "runtime/$RUNTIME_ARCHIVE" "runtime/$RUNTIME_ARCHIVE.sha256" \
+              --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --prerelease --latest=false \
+              --title 'Kroko Pro 1.12.9 Windows x64 hot words runtime' --notes-file release-notes.md
+          fi
+          printf 'Runtime prerelease: https://github.com/%s/releases/tag/%s\n' "$GITHUB_REPOSITORY" "$RUNTIME_TAG" >> "$GITHUB_STEP_SUMMARY"
