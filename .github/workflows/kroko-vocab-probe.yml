@@ -34,6 +34,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build a test vocabulary and load it with the unmodified Kroko server
+        id: server
         shell: pwsh
         run: |
           $model = 'Kroko-IT-Community-64-L-Streaming-001.data'
@@ -47,25 +48,35 @@ jobs:
             '--bpe-vocab' = 'config/kroko-it-test.vocab'
           } | ConvertTo-Json | Set-Content -Encoding utf8NoBOM probe/kroko-pro/parameters.json
 
-          $args = @("--model=../$model", '--port=6007')
+          $serverArguments = @("--model=../$model", '--port=6007')
           $options = Get-Content probe/kroko-pro/parameters.json -Raw | ConvertFrom-Json -AsHashtable
           foreach ($option in $options.GetEnumerator()) {
-            $args += "$($option.Key)=$($option.Value)"
+            $serverArguments += "$($option.Key)=$($option.Value)"
           }
-          $process = Start-Process -FilePath (Resolve-Path 'runtime/kroko-onnx-online-websocket-server.exe').Path -ArgumentList $args -WorkingDirectory (Resolve-Path probe).Path -RedirectStandardOutput 'probe-stdout.txt' -RedirectStandardError 'probe-stderr.txt' -PassThru
+          $process = Start-Process -FilePath (Resolve-Path 'runtime/kroko-onnx-online-websocket-server.exe').Path -ArgumentList $serverArguments -WorkingDirectory (Resolve-Path probe).Path -RedirectStandardOutput 'probe-stdout.txt' -RedirectStandardError 'probe-stderr.txt' -PassThru
           try {
             $ready = $false
             for ($attempt = 0; $attempt -lt 45; $attempt++) {
               if ($process.HasExited) { break }
-              if (Select-String -Quiet -Path probe-stderr.txt -SimpleMatch 'Listening on: 6007') {
+              $client = [Net.Sockets.TcpClient]::new()
+              try {
+                $client.Connect('127.0.0.1', 6007)
                 $ready = $true
                 break
+              } catch [Net.Sockets.SocketException] {
+                # The server is still loading.
+              } finally {
+                $client.Dispose()
               }
               Start-Sleep -Seconds 1
             }
-            if (!$ready -or (Select-String -Quiet -Path probe-stderr.txt -Pattern 'Cannot find ID|Failed to encode|Open vocab file failed|Open hotwords file failed|<unk>')) {
-              throw 'Kroko did not start cleanly with the generated vocabulary and hotword'
-            }
+            $problem = 'none'
+            if (Select-String -Quiet -Path probe-stderr.txt -Pattern 'Cannot find ID|Failed to encode|<unk>') { $problem = 'token-encoding' }
+            elseif (Select-String -Quiet -Path probe-stderr.txt -Pattern 'Open vocab file failed|Open hotwords file failed') { $problem = 'input-path' }
+            elseif ($process.HasExited) { $problem = "exit-$($process.ExitCode)" }
+            elseif (!$ready) { $problem = 'no-listener' }
+            "problem=$problem" >> $env:GITHUB_OUTPUT
+            if ($problem -ne 'none') { throw "Kroko probe failed: $problem" }
           } finally {
             if (!$process.HasExited) { Stop-Process -Id $process.Id }
             Get-Content probe-stderr.txt
@@ -77,3 +88,10 @@ jobs:
           name: Kroko-IT-Community-64L-hotwords-probe
           path: probe/
           if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: kroko-probe-logs-${{ steps.server.outputs.problem }}
+          path: probe-*.txt
+          if-no-files-found: ignore
