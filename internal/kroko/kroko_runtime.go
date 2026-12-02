@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/bilo1967/DIT.tafono/internal/config"
@@ -38,6 +39,24 @@ func (p *krokoProcess) connect(ctx context.Context) (*websocket.Conn, error) {
 	return socket, err
 }
 
+type krokoCapabilities struct {
+	exportTokens   bool
+	hotWordsReport bool
+}
+
+func readKrokoCapabilities(ctx context.Context, runtime string) krokoCapabilities {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, runtime, "--help")
+	command.Dir = filepath.Dir(runtime)
+	hideKrokoProConsole(command)
+	output, _ := command.CombinedOutput()
+	return krokoCapabilities{
+		exportTokens: strings.Contains(string(output), "--export-tokens"),
+		hotWordsReport: strings.Contains(string(output), "--hotwords-report-file"),
+	}
+}
+
 func startKrokoProcess(ctx context.Context, base string, model krokoModel, cfg KrokoConfig) (*krokoProcess, error) {
 	binaryPath := filepath.Join(base, "kroko-pro", krokoServerName)
 	if _, err := os.Stat(binaryPath); err != nil { return nil, fmt.Errorf("local Kroko runtime: %w", err) }
@@ -48,12 +67,15 @@ func startKrokoProcess(ctx context.Context, base string, model krokoModel, cfg K
 		key, err = config.ReadKrokoProKey()
 		if err != nil { return nil, err }
 	}
-	vocabulary, vocabularyErr := loadModelVocabulary(ctx, model, base, binaryPath, key)
+	capabilities := readKrokoCapabilities(ctx, binaryPath)
+	exporter := ""
+	if capabilities.exportTokens { exporter = binaryPath }
+	vocabulary, vocabularyErr := loadModelVocabulary(ctx, model, base, exporter, key)
 	status := HotWordsStatus{Model: model.ID, Mode: "off", VocabularySize: len(vocabulary)}
 	if vocabularyErr != nil {
 		status.VocabularyWarning = vocabularyErr.Error()
 	}
-	extraArgs, report, expected, cleanup := prepareHotWords(base, filepath.Dir(model.path(base)), extraArgs, vocabulary, &status)
+	extraArgs, report, expected, cleanup := prepareHotWords(base, filepath.Dir(model.path(base)), extraArgs, vocabulary, capabilities.hotWordsReport, &status)
 	defer cleanup()
 	if err := ctx.Err(); err != nil { return nil, err }
 	listener, err := net.Listen("tcp", "127.0.0.1:0")

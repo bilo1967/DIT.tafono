@@ -54,6 +54,9 @@ func loadModelVocabulary(ctx context.Context, model krokoModel, base, runtime, k
 	}
 	var raw []byte
 	if model.Pro {
+		if runtime == "" {
+			return nil, errors.New("The installed Kroko runtime cannot export the Pro vocabulary.")
+		}
 		raw, err = exportLicensedTokens(ctx, runtime, modelPath, key)
 	} else {
 		raw, err = readCommunityTokens(file, info.Size())

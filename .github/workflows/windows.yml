@@ -9,12 +9,8 @@ permissions:
   contents: read
 
 jobs:
-  runtime:
-    uses: ./.github/workflows/kroko-runtime.yml
-
   build:
     runs-on: windows-latest
-    needs: runtime
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -29,14 +25,32 @@ jobs:
         run: ./scripts/build-windows.ps1 -BuildNumber $env:GITHUB_RUN_NUMBER
       - name: Build original input test
         run: go build -mod=mod -trimpath -tags inputtest -o DIT.tafono-inputtest.exe ./cmd/dit-tafono
-      - uses: actions/download-artifact@v4
-        with:
-          name: Kroko-Windows-runtime
-          path: dist/kroko-pro
       - name: Stage portable package
+        env:
+          KROKO_RUNTIME_URL: ${{ vars.KROKO_WINDOWS_RUNTIME_URL }}
+          KROKO_RUNTIME_SHA256: ${{ vars.KROKO_WINDOWS_RUNTIME_SHA256 }}
         run: |
           $ErrorActionPreference = 'Stop'
-          New-Item -ItemType Directory -Force dist/config, dist/models | Out-Null
+          $url = $env:KROKO_RUNTIME_URL
+          $sha256 = $env:KROKO_RUNTIME_SHA256
+          if (!$url -and !$sha256) {
+            $url = 'https://github.com/bilo1967/LS.DIT/releases/download/kroko-pro-runtime-1.12.9-windows-x64-loopback/Kroko-Pro-Windows-runtime-1.12.9-loopback.tar.gz'
+            $sha256 = '0ecf19549f9781b76216f2f8abe74d52999e0ab7fec0bf230c2df5fa3a9ce4db'
+          }
+          if ($url -notmatch '^https://' -or $sha256 -notmatch '^[a-fA-F0-9]{64}$') {
+            throw 'Set both the HTTPS runtime archive URL and its SHA-256.'
+          }
+          $archive = Join-Path $env:RUNNER_TEMP 'kroko-runtime.tar.gz'
+          curl.exe -fsSL --retry 3 $url -o $archive
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $sha256) {
+            throw 'Kroko Pro runtime checksum mismatch'
+          }
+          New-Item -ItemType Directory -Force dist/kroko-pro, dist/config, dist/models | Out-Null
+          tar -xzf $archive -C dist/kroko-pro
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $redist = 'dist/kroko-pro/vc_redist.x64.exe'
+          if (Test-Path -LiteralPath $redist -PathType Leaf) { Remove-Item -LiteralPath $redist }
           foreach ($file in 'kroko-onnx-online-websocket-server.exe', 'libssl-3-x64.dll', 'libcrypto-3-x64.dll') {
             if (!(Test-Path (Join-Path dist/kroko-pro $file))) { throw "Missing Kroko Pro runtime file: $file" }
           }

@@ -32,19 +32,29 @@ func TestCommunityOnResidentKrokoServer(t *testing.T) {
 	process, err := startKrokoProcess(ctx, base, model, defaultKrokoConfig())
 	if err != nil { t.Fatal(err) }
 	defer process.close()
-	if status := process.hotWords; status.VocabularySize != 650 || status.Mode != "loaded" || status.Loaded == 0 {
+	runtime := filepath.Join(base, "kroko-pro", krokoServerName)
+	capabilities := readKrokoCapabilities(ctx, runtime)
+	status := process.hotWords
+	if status.VocabularySize != 650 || len(status.Entries) != 1 {
+		t.Fatalf("hot words were not prepared: %+v", status)
+	}
+	if capabilities.hotWordsReport && (status.Mode != "loaded" || status.Loaded == 0) {
 		t.Fatalf("hot words not confirmed: %+v", status)
+	}
+	if !capabilities.hotWordsReport && status.Mode != "unconfirmed" {
+		t.Fatalf("legacy runtime should report an unconfirmed state: %+v", status)
 	}
 	if _, err := os.Stat(model.path(base) + ".vocabulary.json"); err != nil { t.Fatal(err) }
 	// This is also the export path used by the app for licensed Pro models.
-	exported := filepath.Join(t.TempDir(), "vocabulary.txt")
-	runtime := filepath.Join(base, "kroko-pro", krokoServerName)
-	command := exec.CommandContext(ctx, runtime, "--model="+model.path(base), "--export-tokens="+exported)
-	if out, err := command.CombinedOutput(); err != nil { t.Fatalf("exporting tokens: %v\n%s", err, out) }
-	vocabulary, err := os.ReadFile(exported)
-	if err != nil { t.Fatal(err) }
-	if tokens, err := parseKrokoTokens(string(vocabulary)); err != nil || len(tokens) != 650 {
-		t.Fatalf("export returned %d tokens: %v", len(tokens), err)
+	if capabilities.exportTokens {
+		exported := filepath.Join(t.TempDir(), "vocabulary.txt")
+		command := exec.CommandContext(ctx, runtime, "--model="+model.path(base), "--export-tokens="+exported)
+		if out, err := command.CombinedOutput(); err != nil { t.Fatalf("exporting tokens: %v\n%s", err, out) }
+		vocabulary, err := os.ReadFile(exported)
+		if err != nil { t.Fatal(err) }
+		if tokens, err := parseKrokoTokens(string(vocabulary)); err != nil || len(tokens) != 650 {
+			t.Fatalf("export returned %d tokens: %v", len(tokens), err)
+		}
 	}
 	for session := 1; session <= 2; session++ {
 		err := func() error {

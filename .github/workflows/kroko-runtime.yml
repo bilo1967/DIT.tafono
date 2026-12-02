@@ -1,52 +1,167 @@
-name: Kroko Windows runtime
+name: Build Kroko runtime only
 
 on:
-  workflow_call:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Save the verified runtime as a versioned GitHub prerelease
+        type: boolean
+        default: false
+  push:
+    branches: [experimental/hotwords-integration]
+    paths:
+      - .github/workflows/kroko-runtime.yml
+      - scripts/kroko-hotwords.patch
+      - scripts/prepare-kroko-runtime.py
 
 permissions:
   contents: read
 
+env:
+  KROKO_SOURCE: f572b3b9494bef692142e05f3e1f0120845109b5
+  RUNTIME_ARCHIVE: Kroko-Pro-Windows-runtime-1.12.9-hotwords.tar.gz
+
 jobs:
-  runtime:
+  compile:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache@v4
-        id: runtime-cache
-        with:
-          path: kroko-runtime
-          key: kroko-windows-${{ hashFiles('scripts/kroko-hotwords.patch', '.github/workflows/kroko-runtime.yml') }}
-      - name: Build pinned Kroko Pro for Windows
-        if: steps.runtime-cache.outputs.cache-hit != 'true'
+      - name: Fetch and prepare pinned source
+        timeout-minutes: 8
         run: |
-          git clone https://github.com/kroko-ai/kroko-onnx.git upstream-kroko
-          cd upstream-kroko
-          git checkout --detach f572b3b9494bef692142e05f3e1f0120845109b5
-          git submodule update --init --recursive
-          git apply ../scripts/kroko-hotwords.patch
-          # Match the Windows SDK and OpenSSL fixes from the LS.DIT runtime build.
-          sed -i 's/ARG XWIN_VERSION=0\.6\.5/ARG XWIN_VERSION=0.10.0/' Dockerfile.windows
-          grep -F 'ARG XWIN_VERSION=0.10.0' Dockerfile.windows
-          sed -i 's/for v in 3_6_2 3_6_1 3_5_4 3_5_3/for v in 3_6_5/' Dockerfile.windows
-          grep -F 'for v in 3_6_5' Dockerfile.windows
-          sed -i '/&& msiextract -C \/tmp\/openssl-msi openssl.msi/i\ \&\& echo "002aa8442484cadb4e78841e67671f91a1eda78a63cf0837221dd33b726edff0  openssl.msi" | sha256sum -c - \\' Dockerfile.windows
-          grep -F '002aa8442484cadb4e78841e67671f91a1eda78a63cf0837221dd33b726edff0' Dockerfile.windows
-          sed -i 's/rm -rf "\$host_out"/sudo rm -rf "\$host_out"/' build_windows.sh
-          ./build_windows.sh --variant pro > ../kroko-build.log 2>&1 || { tail -n 100 ../kroko-build.log; exit 1; }
-          mkdir -p ../kroko-runtime
-          cp -a release_artifacts/windows/bin-pro/. ../kroko-runtime/
-          find ../kroko-runtime -type f -iname 'vc_redist*.exe' -delete
-          git rev-parse HEAD > ../kroko-runtime/upstream-commit.txt
-          test -f ../kroko-runtime/kroko-onnx-online-websocket-server.exe
-      - uses: actions/upload-artifact@v4
-        if: failure()
+          git init upstream-kroko
+          git -C upstream-kroko fetch --depth=1 https://github.com/kroko-ai/kroko-onnx.git "$KROKO_SOURCE"
+          git -C upstream-kroko checkout --detach FETCH_HEAD
+          git -C upstream-kroko submodule update --init --recursive --depth=1
+          git -C upstream-kroko apply ../scripts/kroko-hotwords.patch
+          git -C upstream-kroko ls-files -z | (cd upstream-kroko && xargs -0 touch -h -d @946684800 --)
+          python3 scripts/prepare-kroko-runtime.py upstream-kroko kroko-prepared
+      - uses: docker/setup-buildx-action@v3
+      - name: Prepare Windows toolchain
+        uses: docker/build-push-action@v6
+        timeout-minutes: 20
         with:
-          name: kroko-build-log
-          path: kroko-build.log
-          if-no-files-found: ignore
+          context: kroko-prepared
+          file: kroko-prepared/Dockerfile
+          load: true
+          tags: kroko-windows-builder:local
+          cache-from: type=gha,scope=kroko-windows-toolchain
+          cache-to: type=gha,mode=max,scope=kroko-windows-toolchain
+      - uses: actions/cache/restore@v4
+        id: restore
+        with:
+          path: .kroko-build
+          key: kroko-windows-build-v1-${{ hashFiles('scripts/kroko-hotwords.patch', 'scripts/prepare-kroko-runtime.py', '.github/workflows/kroko-runtime.yml') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            kroko-windows-build-v1-${{ hashFiles('scripts/kroko-hotwords.patch', 'scripts/prepare-kroko-runtime.py', '.github/workflows/kroko-runtime.yml') }}-
+      - name: Configure CMake and fetch dependencies
+        id: configure
+        timeout-minutes: 12
+        run: |
+          mkdir -p .kroko-build
+          if [[ -s .kroko-build/.configured && -s .kroko-build/build.ninja ]]; then
+            echo "Reusing saved CMake configuration"
+          else
+            docker run --rm --user "$(id -u):$(id -g)" --entrypoint bash \
+              -v "$PWD/upstream-kroko:/src:ro" -v "$PWD/.kroko-build:/tmp/build-windows" \
+              -v "$PWD/kroko-prepared:/prepared:ro" kroko-windows-builder:local \
+              /prepared/configure.sh
+            date -u > .kroko-build/.configured
+          fi
+      - name: Save configured dependencies before compiling
+        if: steps.restore.outputs.cache-matched-key == ''
+        uses: actions/cache/save@v4
+        with:
+          path: .kroko-build
+          key: ${{ steps.restore.outputs.cache-primary-key }}-configured
+      - name: Compile only the Kroko WebSocket server
+        id: server
+        timeout-minutes: 25
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" --entrypoint cmake \
+            -e NINJA_STATUS="[%f/%t] " \
+            -v "$PWD/upstream-kroko:/src:ro" -v "$PWD/.kroko-build:/tmp/build-windows" \
+            kroko-windows-builder:local --build /tmp/build-windows \
+            --target kroko-onnx-online-websocket-server --parallel 2
+      - name: Save Ninja objects for subsequent attempts
+        if: always() && steps.configure.outcome == 'success' && steps.server.outcome != 'skipped'
+        uses: actions/cache/save@v4
+        with:
+          path: .kroko-build
+          key: ${{ steps.restore.outputs.cache-primary-key }}
+      - name: Assemble runtime archive
+        run: |
+          mkdir -p kroko-runtime
+          find .kroko-build -type f -iname '*.dll' \
+            -not -path '*/CMakeFiles/*' -not -path '*/_deps/*-build/*test*' \
+            -not -iname '*providers_cuda.dll' -not -iname '*providers_tensorrt.dll' \
+            -exec cp {} kroko-runtime/ \;
+          cp .kroko-build/bin/kroko-onnx-online-websocket-server.exe kroko-runtime/
+          docker run --rm --user "$(id -u):$(id -g)" --entrypoint cp \
+            -v "$PWD/kroko-runtime:/runtime" kroko-windows-builder:local \
+            /opt/openssl-win64/app/bin/libssl-3-x64.dll \
+            /opt/openssl-win64/app/bin/libcrypto-3-x64.dll /runtime/
+          test -s kroko-runtime/onnxruntime.dll
+          printf '%s\n' "$KROKO_SOURCE" > kroko-runtime/upstream-commit.txt
+          tar -czf "$RUNTIME_ARCHIVE" -C kroko-runtime .
+          sha256sum "$RUNTIME_ARCHIVE" > "$RUNTIME_ARCHIVE.sha256"
       - uses: actions/upload-artifact@v4
         with:
           name: Kroko-Windows-runtime
-          path: kroko-runtime/
+          path: Kroko-Pro-Windows-runtime-1.12.9-hotwords.tar.gz*
           if-no-files-found: error
+
+  verify:
+    needs: compile
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Kroko-Windows-runtime
+      - name: Verify executable and token export
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = $env:RUNTIME_ARCHIVE
+          $sha = (Get-Content -LiteralPath "$archive.sha256").Split(' ')[0]
+          if ((Get-FileHash -LiteralPath $archive).Hash -ne $sha) { throw 'Runtime archive checksum mismatch' }
+          New-Item -ItemType Directory runtime | Out-Null
+          tar -xzf $archive -C runtime
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $server = (Resolve-Path runtime/kroko-onnx-online-websocket-server.exe).Path
+          $helpText = & $server --help 2>&1 | Out-String
+          if ($helpText -notmatch '--export-tokens' -or $helpText -notmatch '--hotwords-report-file') {
+            throw 'The packaged runtime is missing the new options'
+          }
+          $model = 'Kroko-IT-Community-64-L-Streaming-001.data'
+          curl.exe -fsSL --retry 2 --max-time 120 "https://huggingface.co/Banafo/Kroko-ASR/resolve/main/$model" -o $model
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash -LiteralPath $model).Hash -ne 'e74cd91f89970639476353cfb7ba5044da10e36d8fb99c3a7a41c8b7c253726d') {
+            throw 'Community smoke-test model checksum mismatch'
+          }
+          & $server "--model=$model" --export-tokens=tokens.txt --print-args=false
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash -LiteralPath tokens.txt).Hash -ne '6c1ce19563e9fa59cc05ad921ccc31106497c1e2895346e2aa3fa936a103ed39') {
+            throw 'Exported Community tokens differ from the original table'
+          }
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    needs: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Kroko-Windows-runtime
+      - name: Publish verified runtime as a prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="kroko-pro-1.12.9-hotwords-${GITHUB_SHA:0:12}"
+          gh release create "$tag" "$RUNTIME_ARCHIVE" "$RUNTIME_ARCHIVE.sha256" \
+            --target "$GITHUB_SHA" --prerelease --repo "$GITHUB_REPOSITORY" \
+            --title "Kroko Pro Windows x64 hot words runtime" \
+            --notes "Loopback runtime with token export and hotword diagnostics. Model weights and license keys are supplied separately."

@@ -63,3 +63,7 @@ Run the following from the repository root in PowerShell 7 on Windows x64 with G
 ```
 
 The [Windows workflow](https://github.com/bilo1967/DIT.tafono/actions/workflows/windows.yml) passes its run number to the same build script. The number appears in Settings and in the Windows version resource. The executable is written to `dist/DIT.tafono.exe`.
+
+The Windows app build downloads a prebuilt Kroko runtime and verifies its SHA-256. The saved LS.DIT runtime is the default. To pin an updated runtime, set both repository variables `KROKO_WINDOWS_RUNTIME_URL` and `KROKO_WINDOWS_RUNTIME_SHA256` to the verified archive URL and digest. Community vocabulary extraction works with the default runtime. Pro vocabulary export and confirmation of loaded hot words require the updated runtime.
+
+The separate [Kroko runtime workflow](https://github.com/bilo1967/DIT.tafono/actions/workflows/kroko-runtime.yml) builds the WebSocket server and its DLLs. It saves the Windows toolchain, CMake configuration and dependencies, and Ninja build objects in separate caches. It verifies the archive on Windows and provides the tarball and SHA-256 as an artifact. Its optional **publish** input saves the verified archive as a versioned prerelease.

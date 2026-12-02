@@ -140,7 +140,7 @@ func confirmHotWords(path string, expected int, status *HotWordsStatus) {
 	status.Loaded = report.Loaded
 }
 
-func prepareHotWords(base, tempDir string, extra []string, tokens map[string]int, status *HotWordsStatus) ([]string, string, int, func()) {
+func prepareHotWords(base, tempDir string, extra []string, tokens map[string]int, canReport bool, status *HotWordsStatus) ([]string, string, int, func()) {
 	cleanup := func() {}
 	for _, option := range extra {
 		if strings.HasPrefix(option, "--hotwords-file=") || strings.HasPrefix(option, "--config=") {
@@ -171,19 +171,23 @@ func prepareHotWords(base, tempDir string, extra []string, tokens map[string]int
 		status.Mode, status.Error = "error", err.Error()
 		return extra, "", 0, cleanup
 	}
-	reportPath, err := writeHotWordsFile(tempDir, ".kroko-hotwords-report-*", "")
-	if err != nil {
-		os.Remove(wordsPath)
-		status.Mode, status.Error = "error", err.Error()
-		return extra, "", 0, cleanup
-	}
-	cleanup = func() { os.Remove(wordsPath); os.Remove(reportPath) }
 	extra = slices.DeleteFunc(extra, func(option string) bool {
 		name, _, _ := strings.Cut(option, "=")
 		return name == "--decoding-method" || name == "--modeling-unit" || name == "--bpe-vocab"
 	})
-	extra = append(extra, "--decoding-method=modified_beam_search", "--modeling-unit=tokens",
-		"--hotwords-file="+wordsPath, "--hotwords-report-file="+reportPath)
+	extra = append(extra, "--decoding-method=modified_beam_search", "--hotwords-file="+wordsPath)
+	cleanup = func() { os.Remove(wordsPath) }
+	if !canReport {
+		status.Mode, status.Error = "unconfirmed", "The installed Kroko runtime does not report how many hot words it loaded."
+		return extra, "", count, cleanup
+	}
+	reportPath, err := writeHotWordsFile(tempDir, ".kroko-hotwords-report-*", "")
+	if err != nil {
+		status.Mode, status.Error = "unconfirmed", err.Error()
+		return extra, "", count, cleanup
+	}
+	cleanup = func() { os.Remove(wordsPath); os.Remove(reportPath) }
+	extra = append(extra, "--modeling-unit=tokens", "--hotwords-report-file="+reportPath)
 	return extra, reportPath, count, cleanup
 }
 
