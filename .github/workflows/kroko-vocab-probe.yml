@@ -1,0 +1,79 @@
+name: Probe Kroko hotwords vocabulary
+
+on:
+  push:
+    branches: [experimental/hotwords-vocab]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and verify Kroko Community and the Build 25 server
+        shell: pwsh
+        run: |
+          $model = 'Kroko-IT-Community-64-L-Streaming-001.data'
+          $runtime = 'Kroko-Pro-Windows-runtime-1.12.9-loopback.tar.gz'
+          $release = 'https://github.com/bilo1967/LS.DIT/releases/download/kroko-pro-runtime-1.12.9-windows-x64-loopback'
+          curl.exe -fLsS --retry 3 "$release/$runtime" -o $runtime
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash $runtime).Hash -ne '0ecf19549f9781b76216f2f8abe74d52999e0ab7fec0bf230c2df5fa3a9ce4db') {
+            throw 'Unexpected Kroko runtime hash'
+          }
+          curl.exe -fLsS --retry 3 "https://huggingface.co/Banafo/Kroko-ASR/resolve/main/$model" -o $model
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash $model).Hash -ne 'e74cd91f89970639476353cfb7ba5044da10e36d8fb99c3a7a41c8b7c253726d') {
+            throw 'Unexpected Kroko Community model hash'
+          }
+          New-Item -ItemType Directory -Force runtime, probe/config, probe/kroko-pro | Out-Null
+          tar -xzf $runtime -C runtime
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build a test vocabulary and load it with the unmodified Kroko server
+        shell: pwsh
+        run: |
+          $model = 'Kroko-IT-Community-64-L-Streaming-001.data'
+          ./scripts/export-kroko-test-vocab.ps1 -Model $model -Output probe/config/kroko-it-test.vocab
+          'carramba che sorpresa :4.0' | Set-Content -Encoding utf8NoBOM probe/config/hotwords.txt
+          @{
+            '--decoding-method' = 'modified_beam_search'
+            '--hotwords-file' = 'config/hotwords.txt'
+            '--hotwords-score' = 3.0
+            '--modeling-unit' = 'bpe'
+            '--bpe-vocab' = 'config/kroko-it-test.vocab'
+          } | ConvertTo-Json | Set-Content -Encoding utf8NoBOM probe/kroko-pro/parameters.json
+
+          $args = @("--model=../$model", '--port=6007')
+          $options = Get-Content probe/kroko-pro/parameters.json -Raw | ConvertFrom-Json -AsHashtable
+          foreach ($option in $options.GetEnumerator()) {
+            $args += "$($option.Key)=$($option.Value)"
+          }
+          $process = Start-Process -FilePath (Resolve-Path 'runtime/kroko-onnx-online-websocket-server.exe').Path -ArgumentList $args -WorkingDirectory (Resolve-Path probe).Path -RedirectStandardOutput 'probe-stdout.txt' -RedirectStandardError 'probe-stderr.txt' -PassThru
+          try {
+            $ready = $false
+            for ($attempt = 0; $attempt -lt 45; $attempt++) {
+              if ($process.HasExited) { break }
+              if (Select-String -Quiet -Path probe-stderr.txt -SimpleMatch 'Listening on: 6007') {
+                $ready = $true
+                break
+              }
+              Start-Sleep -Seconds 1
+            }
+            if (!$ready -or (Select-String -Quiet -Path probe-stderr.txt -Pattern 'Cannot find ID|Failed to encode|Open vocab file failed|Open hotwords file failed|<unk>')) {
+              throw 'Kroko did not start cleanly with the generated vocabulary and hotword'
+            }
+          } finally {
+            if (!$process.HasExited) { Stop-Process -Id $process.Id }
+            Get-Content probe-stderr.txt
+            Get-Content probe-stdout.txt
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kroko-IT-Community-64L-hotwords-probe
+          path: probe/
+          if-no-files-found: error
