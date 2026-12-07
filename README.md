@@ -28,21 +28,25 @@ If the local Kroko server cannot start because the Visual C++ runtime is missing
 
 ## Hot words
 
-Open **Voice Commands**, then **Hot words**. Enter one name, acronym or short phrase per line, for example:
+Open **Voice Commands**, then **Hot words**. Add one name, acronym or short phrase per row. The global bias ranges from 0.1 to 5 (default 1.5); each row may inherit it (empty), override it with a positive or negative value between -5 and 5, or use zero to disable the entry. Choose **Dynamic** (up to three valid tokenizations) or **Longest match** (greedy with dynamic fallback), as in LS.DIT.
 
-```text
-Gabriele Carioli
-Università di Bologna
-DIT
+**Save** reloads the active model after any dictation in progress. **Model status** shows the decoder's actual report, including rejected spellings, disabled entries and token sequences. A new list is saved in the LS.DIT-compatible `config/hotwords.json` format:
+
+```json
+{
+  "boost": 1.5,
+  "tokenization": "dynamic",
+  "entries": [
+    {"text": "Unione Ciechi"},
+    {"text": "Cechi", "bias": -0.75},
+    {"text": "cechi", "bias": 0}
+  ]
+}
 ```
 
-Adjust the **Bias** slider to apply the same recognition preference to the whole list. The default is **1.5**; higher values give the listed words more weight. **Save** reloads the active model after any dictation in progress and applies the saved list when switching models. Reopen **Model status** to check the active model, accepted entries, token sequences, and rejected spellings.
+The previous plain-text list is no longer used or imported. An old boost-only or text/boost JSON file starts with empty defaults; saving replaces it with the new format. The previous `hotwords-list.txt` can be removed.
 
-The editable list is saved as plain UTF-8 text in `config/hotwords-list.txt`, with one entry per line. The global bias is saved separately in `config/hotwords.json`. Earlier lists stored in that JSON file are migrated automatically; their phrases are kept and their individual weight suffixes are removed. A text list already present takes precedence. You can also edit the text file while the app is closed.
-
-When a model starts, the app converts the list using that model's vocabulary, creates a temporary `hotwords.txt` containing only token sequences, and passes the slider value as `--hotwords-score`. The generated file is separate from the editable list. Clearing and saving the list turns off the editor's hot words.
-
-The portable download contains no model weights. On first activation the app saves a `.vocabulary.json` file beside the model, including its SHA-256. It reads Community tables directly and asks the licensed runtime to export Pro tables after activation. Existing model archives are handled by the same path. The tables store token IDs. Original SentencePiece scores and merge rules are separate data. The app supplies up to three valid token sequences per entry to the decoder and reports which sequences the runtime has loaded.
+The portable download contains no model weights. On first activation the app saves a `.vocabulary.json` file beside the model, including its SHA-256. It reads Community tables directly and asks the licensed runtime to export Pro tables after activation. Existing model archives are handled by the same path. The tables store token IDs. Original SentencePiece scores and merge rules are separate data. The shared library supplies one or up to three valid token sequences per entry to the decoder and reports which sequences the runtime has loaded.
 
 ## Extra Kroko parameters
 

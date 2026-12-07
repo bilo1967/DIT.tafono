@@ -67,7 +67,7 @@ let runEntries = [];
 let device = loadSetting("device", "");
 let meterGain = 4;
 let commands = loadSetting("commands", initialCommands);
-const defaultHotWords = {text: "", boost: 1.5};
+const defaultHotWords = {text: "", boost: 1.5, tokenization: "dynamic"};
 let hotWords = loadSetting("hotwords", defaultHotWords);
 let nextSegmentID = 4;
 let historyVersion = 0;
@@ -622,24 +622,97 @@ async function submitPanelChange(action, value) {
 }
 
 const commandTabs = $$(".command-tabs [role=tab]");
-const hotWordsText = $("#hotwords-text");
+const hotWordsRows = $("#hotwords-rows");
 const hotWordsBoost = $("#hotwords-boost");
 const hotWordsBoostValue = $("#hotwords-boost-value");
+const hotWordsTokenization = $("#hotwords-tokenization");
 let hotWordsRevision = -1;
 
-// Keep existing bias values intact, including values outside the usual slider range.
-function prepareHotWordsBoost(value) {
-  hotWordsBoost.min = String(Math.min(0.1, value));
-  hotWordsBoost.max = String(Math.max(10, value));
-  hotWordsBoost.step = Number.isInteger(value * 10) ? "0.1" : "any";
-  hotWordsBoost.value = String(value);
-  hotWordsBoostValue.value = String(value);
+// Match the shared tokenizer's case-sensitive, NFC phrase keys.
+function hotWordKey(text) {
+  return String(text).trim().normalize("NFC").replace(/\p{White_Space}+/gu, " ").trim();
 }
 
-// Show the common bias as the user adjusts it with the pointer or arrow keys.
-hotWordsBoost.oninput = () => {
+function addHotWordRow(phrase = "", specific) {
+  const row = document.createElement("div");
+  row.className = "hotwords-row";
+  const input = document.createElement("input");
+  input.type = "text";
+  input.value = phrase;
+  input.placeholder = "Name, acronym or phrase";
+  input.setAttribute("aria-label", "Hot word");
+  const bias = document.createElement("input");
+  bias.type = "number";
+  bias.min = "-5";
+  bias.max = "5";
+  bias.step = "any";
+  bias.value = specific === undefined ? "" : String(specific);
+  bias.placeholder = "Global";
+  bias.setAttribute("aria-label", "Individual bias");
+  bias.title = "Empty: global; positive: favor; negative: penalize; zero: disable.";
+  const nextRow = event => {
+    if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    if (input.value.trim() && !event.repeat) addHotWordRow().focus();
+  };
+  input.onkeydown = bias.onkeydown = nextRow;
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "icon";
+  remove.setAttribute("aria-label", "Remove hot word");
+  remove.textContent = "×";
+  remove.onclick = () => row.remove();
+  row.append(input, bias, remove);
+  hotWordsRows.append(row);
+  return input;
+}
+
+function prepareHotWords(value) {
+  hotWordsRows.replaceChildren();
+  hotWordsBoost.value = String(value.boost);
   hotWordsBoostValue.value = hotWordsBoost.value;
-};
+  hotWordsTokenization.value = value.tokenization || "dynamic";
+  for (const phrase of String(value.text || "").split(/\r\n?|\n/).map(x => x.trim()).filter(Boolean)) {
+    const key = hotWordKey(phrase);
+    addHotWordRow(phrase, Object.hasOwn(value.biases || {}, key) ? value.biases[key] : undefined);
+  }
+}
+
+// Blank and explicit zero have different meanings in the shared decoder.
+function readHotWords() {
+  const text = [];
+  const biases = new Map();
+  const seen = new Map();
+  for (const row of hotWordsRows.children) {
+    const [input, bias] = row.querySelectorAll("input");
+    const phrase = input.value.trim(), key = hotWordKey(phrase), raw = bias.value.trim();
+    const specific = raw === "" ? undefined : Number(raw);
+    if (bias.validity.badInput || (specific !== undefined && (!Number.isFinite(specific) || Math.abs(specific) > 5)))
+      throw new Error("Individual biases must be between -5 and 5.");
+    if (!phrase) {
+      if (specific !== undefined) throw new Error("Enter a phrase for the individual bias.");
+      continue;
+    }
+    if (seen.has(key) && seen.get(key) !== specific) throw new Error("Conflicting biases for " + phrase + ".");
+    if (seen.has(key)) continue;
+    seen.set(key, specific);
+    text.push(phrase);
+    if (specific !== undefined) biases.set(key, specific);
+  }
+  const value = {text: text.join("\n"), boost: hotWordsBoost.valueAsNumber, tokenization: hotWordsTokenization.value};
+  if (!(value.boost >= 0.1 && value.boost <= 5)) throw new Error("Choose a global bias between 0.1 and 5.");
+  if (biases.size) value.biases = Object.fromEntries(biases);
+  return value;
+}
+
+function comparableHotWords(value) {
+  const biases = Object.entries(value.biases || {}).sort(([a], [b]) => a.localeCompare(b));
+  return JSON.stringify([value.text, value.boost, value.tokenization || "dynamic", biases]);
+}
+
+hotWordsBoost.oninput = () => { hotWordsBoostValue.value = hotWordsBoost.value; };
+$("#add-hotword").onclick = () => addHotWordRow().focus();
+$("#clear-hotwords").onclick = () => hotWordsRows.replaceChildren();
 
 function renderHotWordsStatus(state) {
   if (state.revision < hotWordsRevision) return;
@@ -654,21 +727,25 @@ function renderHotWordsStatus(state) {
   if (status.model) {
     messages.push(status.model + (status.vocabularySize ? ` · ${status.vocabularySize} tokens` : ""));
     if (status.mode === "loaded") {
-      messages.push(`${entries.filter(entry => !entry.error).length} of ${entries.length} entries loaded (${status.loaded} token sequences).`);
-    } else if (status.mode === "manual") {
-      messages.push("Kroko parameters override this list.");
+      messages.push(`${entries.filter(entry => !entry.error && !entry.disabled).length} of ${entries.length} entries loaded (${status.loaded} token sequences).`);
+    } else if (status.mode === "error") {
+      messages.push("Hot words could not be loaded.");
+    } else if (status.mode === "unconfirmed") {
+      messages.push("The decoder did not confirm the hot words.");
     } else if (status.mode === "off") {
       messages.push("No hot words configured.");
     }
   } else if (!state.pending && !state.error) {
     messages.push("No active model.");
   }
+  if (status.tokenization) messages.push("Tokenization: " + status.tokenization + ".");
   if (status.vocabularyWarning) messages.push(status.vocabularyWarning);
   if (status.error) messages.push(status.error);
   $("#hotwords-report").textContent = messages.join(" ");
   $("#hotwords-results").replaceChildren(...entries.map(entry => {
     const item = document.createElement("li");
-    item.textContent = `${entry.line}. ${entry.phrase} · ${entry.error || entry.sequences.join(" / ")}`;
+    const detail = entry.disabled ? "Disabled (bias 0)" : `Bias ${entry.score} · ${entry.error || (entry.sequences || []).join(" / ")}`;
+    item.textContent = `${entry.line}. ${entry.phrase} · ${detail}${entry.tokenization === "dynamic-fallback" ? " · Dynamic fallback" : ""}`;
     return item;
   }));
 }
@@ -699,8 +776,7 @@ function preparePanel(dialog) {
   if (dialog.id === "commands") {
     $("#command-rows").replaceChildren();
     commands.forEach(([phrase, output]) => addCommandRow(phrase, output));
-    hotWordsText.value = hotWords?.text ?? "";
-    prepareHotWordsBoost(hotWords?.boost ?? defaultHotWords.boost);
+    prepareHotWords(hotWords || defaultHotWords);
     commandTabs[1].disabled = hotWords === null;
     selectCommandTab(commandTabs[0]);
   }
@@ -814,20 +890,19 @@ $("#command-form").onsubmit = async event => {
     const output = replacement.value.replace(/\\([nt\\])/g, (_, key) => commandEscapes[key]);
     return [spoken.value, output];
   });
-  const boost = hotWordsBoost.valueAsNumber;
-  if (hotWords && !(boost > 0 && Number.isFinite(boost))) {
+  let editedHotWords;
+  try {
+    if (hotWords) editedHotWords = readHotWords();
+  } catch (error) {
     selectCommandTab(commandTabs[1]);
-    hotWordsBoost.setCustomValidity("Choose a positive bias.");
-    hotWordsBoost.reportValidity();
-    hotWordsBoost.setCustomValidity("");
+    showNotice(String(error.message || error));
     return;
   }
-  const editedHotWords = {text: hotWordsText.value.trim(), boost};
   const commandsChanged = JSON.stringify(rows) !== JSON.stringify(commands);
   const save = event.submitter || $("#command-form button[type=submit]");
   save.disabled = true;
   try {
-    if (hotWords && (editedHotWords.text !== hotWords.text || editedHotWords.boost !== hotWords.boost)) {
+    if (hotWords && comparableHotWords(editedHotWords) !== comparableHotWords(hotWords)) {
       if (externalPanel) {
         await runtime.Call.ByName(services.config + "SaveHotWords", editedHotWords);
         await runtime.Call.ByName(services.models + "ReloadHotWords");

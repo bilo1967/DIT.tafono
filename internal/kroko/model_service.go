@@ -244,7 +244,7 @@ func (s *ModelService) load(ctx context.Context, model shared.Model) (*residentP
 	if err != nil {
 		return nil, err
 	}
-	return openResident(ctx, s.base, model, cfg, key, shared.HotWords{Text: words.Text, Boost: words.Boost})
+	return openResident(ctx, s.base, model, cfg, key, words)
 }
 
 func (s *ModelService) close() {

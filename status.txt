@@ -7,6 +7,10 @@ are downloaded from the library prerelease, retaining the existing checksum.
 The Wails bridge uses shared StartProcess/RunAudio; individual sessions do not own
 the model lifetime. Application-specific model selection, download progress and
 portable configuration remain local. The runtime override file is now config/parameters.json.
+Hotword management matches LS.DIT: a single hotwords.json with boost, tokenization
+and entries, optional signed individual bias, zero disables, empty inherits.
+The old hotwords list is intentionally not migrated. The editor uses English labels.
+Saving reloads the resident model after an ongoing dictation ends.
 
 Historical context follows (old backend paths and build instructions are historical):
 

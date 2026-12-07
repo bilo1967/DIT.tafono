@@ -162,7 +162,7 @@ async function main() {
                   return "123";
                 case "HasProKey": return false;
                 case "LoadHotWords":
-                  return JSON.parse(localStorage.getItem("test.hotwords") || "null") || {text: "", boost: 1.5};
+                  return JSON.parse(localStorage.getItem("test.hotwords") || "null") || {text: "", boost: 1.5, tokenization: "dynamic"};
                 case "SaveHotWords":
                   localStorage.setItem("test.hotwords", JSON.stringify(id));
                   return;
@@ -251,34 +251,43 @@ async function main() {
         await replacements.last().fill(typed);
       }
       const hotwordsTab = settings.getByRole("tab", {name: "Hot words"});
-      const phrases = settings.getByRole("textbox", {name: "Words and phrases"});
+      const phrases = settings.getByRole("textbox", {name: "Hot word", exact: true});
+      const biases = settings.getByRole("spinbutton", {name: "Individual bias"});
       const boost = settings.getByRole("slider", {name: "Bias", exact: true});
+      const method = settings.getByLabel("Tokenization");
       const boostValue = settings.locator("#hotwords-boost-value");
       await hotwordsTab.click();
       assert.equal(await replacements.first().isVisible(), false);
       await settings.getByText("Model status", {exact: true}).click();
       await settings.getByText("1 of 2 entries loaded", {exact: false}).waitFor();
       await settings.getByText("The active model cannot represent this spelling.", {exact: false}).waitFor();
-      assert.equal(await settings.locator("#hotwords-results li").first().innerText(), "1. Università · ▁Uni vers ità / ▁Un iver sità");
+      assert.equal(await settings.locator("#hotwords-results li").first().innerText(), "1. Università · Bias 1.5 · ▁Uni vers ità / ▁Un iver sità");
       assert.ok(await settings.getByRole("button", {name: "Save", exact: true}).evaluate(button => button.getBoundingClientRect().bottom <= innerHeight));
+      await settings.getByText("Model status", {exact: true}).click();
       assert.equal(await boost.inputValue(), "1.5");
       assert.equal(await boost.getAttribute("min"), "0.1");
-      assert.equal(await boost.getAttribute("max"), "10");
-      assert.equal(await boost.getAttribute("step"), "0.1");
-      assert.equal(await boostValue.innerText(), "1.5");
+      assert.equal(await boost.getAttribute("max"), "5");
       for (let step = 0; step < 3; step++) await boost.press("ArrowRight");
       assert.equal(await boost.inputValue(), "1.8");
       assert.equal(await boostValue.innerText(), "1.8");
-      const hotwordList = "respeaking\nUniversità di Bologna\nGabriele Carioli";
-      await phrases.fill(hotwordList);
+      await method.selectOption("greedy");
+      const list = ["Unione Ciechi", "Cechi", "cechi", "DIT"];
+      for (const phrase of list) {
+        await settings.getByRole("button", {name: "Add hot word", exact: true}).click();
+        await phrases.last().fill(phrase);
+      }
+      await biases.nth(1).fill("-0.75");
+      await biases.nth(2).fill("0");
+      await biases.nth(3).fill("2");
       await hotwordsTab.press("ArrowLeft");
       assert.equal(await replacements.first().isVisible(), true);
       await settings.getByRole("tab", {name: "Voice Commands"}).press("ArrowRight");
-      assert.equal(await phrases.inputValue(), hotwordList);
-      assert.equal(await boost.inputValue(), "1.8");
+      assert.deepEqual(await phrases.evaluateAll(inputs => inputs.map(input => input.value)), list);
       await settings.getByRole("button", {name: "Save", exact: true}).click();
       await settings.getByRole("dialog", {name: "Voice Commands"}).waitFor({state: "hidden"});
       assert.equal(await settings.evaluate(() => localStorage.getItem("test.hotwords-reloaded")), "yes");
+      const expectedHotWords = {text: list.join("\n"), boost: 1.8, tokenization: "greedy", biases: {Cechi: -0.75, cechi: 0, DIT: 2}};
+      assert.deepEqual(await settings.evaluate(() => JSON.parse(localStorage.getItem("test.hotwords"))), expectedHotWords);
       const nativeCommands = await settings.evaluate(() => JSON.parse(localStorage.getItem("test.commands")));
       assert.deepEqual(nativeCommands, [{t: "a capo", r: "\n"}, ...escapeCases.map(({t, r}) => ({t, r}))]);
       await settings.reload();
@@ -287,29 +296,20 @@ async function main() {
         ["\\n", ...escapeCases.map(({typed}) => typed)]);
       await hotwordsTab.click();
       assert.equal(await boost.inputValue(), "1.8");
-      assert.equal(await boostValue.innerText(), "1.8");
-      assert.equal(await phrases.inputValue(), hotwordList);
-
-      checkpoint = "hotwords-legacy-bias";
-      for (const legacyBoost of [12.345, 0.05]) {
-        await settings.evaluate(({text, boost}) => {
-          localStorage.setItem("test.hotwords", JSON.stringify({text, boost}));
-          localStorage.removeItem("test.hotwords-reloaded");
-        }, {text: hotwordList, boost: legacyBoost});
-        await settings.reload();
-        await replacements.first().waitFor();
-        await hotwordsTab.click();
-        assert.equal(await boost.inputValue(), String(legacyBoost));
-        assert.equal(await boostValue.innerText(), String(legacyBoost));
-        assert.equal(await boost.getAttribute("step"), "any");
-        await settings.getByRole("tab", {name: "Voice Commands"}).click();
-        await settings.getByRole("textbox", {name: "Spoken phrase"}).first().fill("a capo " + legacyBoost);
-        await settings.getByRole("button", {name: "Save", exact: true}).click();
-        await settings.getByRole("dialog", {name: "Voice Commands"}).waitFor({state: "hidden"});
-        assert.deepEqual(await settings.evaluate(() => JSON.parse(localStorage.getItem("test.hotwords"))),
-          {text: hotwordList, boost: legacyBoost});
-        assert.equal(await settings.evaluate(() => localStorage.getItem("test.hotwords-reloaded")), null);
-      }
+      assert.equal(await method.inputValue(), "greedy");
+      assert.deepEqual(await phrases.evaluateAll(inputs => inputs.map(input => input.value)), list);
+      assert.deepEqual(await biases.evaluateAll(inputs => inputs.map(input => input.value)), ["", "-0.75", "0", "2"]);
+      // Invalid bias must not be persisted or close the dialog.
+      await biases.nth(1).fill("-5.1");
+      await settings.getByRole("button", {name: "Save", exact: true}).click();
+      await settings.getByText("Individual biases must be between -5 and 5.", {exact: true}).waitFor();
+      assert.deepEqual(await settings.evaluate(() => JSON.parse(localStorage.getItem("test.hotwords"))), expectedHotWords);
+      await settings.getByRole("button", {name: "Clear list"}).click();
+      assert.equal(await phrases.count(), 0);
+      await settings.getByRole("button", {name: "Save", exact: true}).click();
+      await settings.getByRole("dialog", {name: "Voice Commands"}).waitFor({state: "hidden"});
+      assert.deepEqual(await settings.evaluate(() => JSON.parse(localStorage.getItem("test.hotwords"))),
+        {text: "", boost: 1.8, tokenization: "greedy"});
       await settings.close();
 
       checkpoint = "latched-microphone";
