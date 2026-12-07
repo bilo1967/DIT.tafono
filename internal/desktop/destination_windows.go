@@ -27,7 +27,6 @@ func (s *WindowService) rememberForeground(window uintptr) {
 // CaptureDestination records the target of this dictation before it is decoded.
 func (s *WindowService) CaptureDestination(pushToTalk bool) uint64 {
 	s.focusMu.Lock()
-	defer s.focusMu.Unlock()
 
 	target := s.pushTarget
 	if !pushToTalk {
@@ -43,7 +42,19 @@ func (s *WindowService) CaptureDestination(pushToTalk bool) uint64 {
 	s.destinationID++
 	s.destination = target
 	s.restoreDestination = !pushToTalk
-	return s.destinationID
+	id := s.destinationID
+	s.focusMu.Unlock()
+
+	// WebView2 may still explicitly activate its host on some versions.
+	// If the microphone was clicked on the compact bar, return immediately
+	// to the captured external target, not only when the text is inserted.
+	if !pushToTalk && s.compact.Load() && target.window != 0 {
+		foreground, _, _ := getForegroundWindow.Call()
+		if foreground == uintptr(s.window.NativeWindow()) && focusForWindow(target.window) == target {
+			setForegroundWindow.Call(target.window)
+		}
+	}
+	return id
 }
 
 func (s *WindowService) InsertDictation(id uint64, text string) error {

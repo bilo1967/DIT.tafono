@@ -287,7 +287,8 @@ async function changeLayout(next) {
   try {
     if (runtime) await runtime.Call.ByName(services.window + "SetCompact", next === "compact");
     publishCaptureOverlay();
-    (next === "compact" ? $("#compact [data-layout]") : $("#full [data-layout]")).focus({preventScroll: true});
+    if (!native || next === "full")
+      (next === "compact" ? $("#compact [data-layout]") : $("#full [data-layout]")).focus({preventScroll: true});
   } catch {
     layout = previous;
     displayLayout();
@@ -790,7 +791,7 @@ function preparePanel(dialog) {
 function resetPanelTrigger(restoreFocus = true) {
   if (!panelTrigger) return;
   panelTrigger.setAttribute("aria-expanded", "false");
-  if (restoreFocus) panelTrigger.focus();
+  if (restoreFocus && (!native || layout !== "compact")) panelTrigger.focus();
   panelTrigger = null;
 }
 

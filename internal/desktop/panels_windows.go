@@ -104,8 +104,14 @@ func (s *WindowService) dismissPanel(modal *application.WebviewWindow) {
 	s.panelState = ""
 	s.window.SetEnabled(true)
 	modal.Hide()
-	s.window.Show()
-	s.window.Focus()
+	if s.compact.Load() {
+		// The owner is already visible. Wails Show/Focus activates it, so
+		// keep it passive and return focus only if we still own it.
+		s.restorePreviousForeground(uintptr(s.window.NativeWindow()), uintptr(modal.NativeWindow()))
+	} else {
+		s.window.Show()
+		s.window.Focus()
+	}
 	s.app.Event.Emit("taf:panel-closed", modal.Name())
 }
 

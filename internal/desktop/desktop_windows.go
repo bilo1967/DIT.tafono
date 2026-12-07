@@ -42,6 +42,7 @@ type WindowService struct {
 	window     *application.WebviewWindow
 	hotkeyOnce sync.Once
 	lastShape  atomic.Uint64
+	compactSubclass uintptr // owned by the UI thread
 	compact    atomic.Bool
 	overlay overlayWindow
 	panelMu    sync.Mutex
@@ -113,14 +114,18 @@ func Run() error {
 func (s *WindowService) BuildNumber() string { return buildNumber }
 
 // SetCompact preserves window position where possible and fits the new size on screen.
-func (s *WindowService) SetCompact(compact bool) {
-	s.compact.Store(compact)
+func (s *WindowService) SetCompact(compact bool) error {
+	previous := s.compact.Swap(compact)
+	if err := s.configureCompactWindow(compact); err != nil {
+		s.compact.Store(previous)
+		_ = s.configureCompactWindow(previous)
+		return err
+	}
 	width, height := fullWidth, fullHeight
 	if compact {
 		width, height = compactWidth, compactHeight
 	}
 	s.window.SetSize(width, height)
-	s.window.SetAlwaysOnTop(compact)
 	if screen, err := s.window.GetScreen(); err == nil && screen != nil {
 		work := screen.WorkArea
 		x, y := s.window.Position()
@@ -132,6 +137,15 @@ func (s *WindowService) SetCompact(compact bool) {
 	}
 	s.shapeWindow()
 	s.hotkeyOnce.Do(s.startHotkey)
+	if compact {
+		// Collapsing an active expanded window should return to the last
+		// external application instead of leaving keyboard focus on the bar.
+		s.restorePreviousForeground(uintptr(s.window.NativeWindow()))
+	} else {
+		// Expanding is an explicit request to interact with the full window.
+		s.window.Focus()
+	}
+	return nil
 }
 
 // shapeWindow clips the transparent corners so they pass mouse input through.

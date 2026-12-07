@@ -1,3 +1,7 @@
+Compact bar update: native WS_EX_NOACTIVATE and WM_MOUSEACTIVATE handling;
+expanded view and modal panels remain focusable. Real WebView2 mouse activation
+and drag behavior must be tested on a desktop Windows session.
+
 DIT.tafono Portable — ASR library migration
 7 dicembre 2026
 
