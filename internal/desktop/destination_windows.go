@@ -107,13 +107,6 @@ func (s *WindowService) checkedDestination(id uint64) (focusTarget,error) {
 	return target,nil
 }
 
-// CheckDestination is also called periodically while click dictation is
-// active, so the history-only notice does not depend on a new ASR packet.
-func (s *WindowService) CheckDestination(id uint64) error {
-	_,err:=s.checkedDestination(id)
-	return err
-}
-
 // ReviseDictation is the clicked microphone path: only cumulative text
 // revisions, no synthesized Ctrl or Win key events.
 func (s *WindowService) ReviseDictation(id uint64,text string,final bool) (bool,error) {

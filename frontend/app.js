@@ -60,7 +60,6 @@ let sessionFinished = Promise.resolve();
 let completeSession;
 let insertionError = "";
 let captureMode = "";
-let focusCheckTimer;
 let historyNoticeTimer;
 let historyNotice = false;
 let inserting = false;
@@ -236,7 +235,6 @@ function markInsertionLost(error) {
   console.error("Dictation insertion:", error);
   insertionError = "Insertion stopped — text available in Clipboard";
   showNotice(insertionError);
-  clearTimeout(focusCheckTimer);
   if (captureMode === "mouse" && capturePhase) {
     historyNotice = true;
     clearTimeout(historyNoticeTimer);
@@ -246,23 +244,6 @@ function markInsertionLost(error) {
     }, 2500);
   }
   publishCaptureOverlay();
-}
-
-// Check the external focus only during click dictation, even during silence.
-// Never inspect the cursor or follow the user to another application.
-async function monitorDestination(target) {
-  if (destination !== target || !active || captureMode !== "mouse" || insertionError) return;
-  try {
-    const {id, error} = await target;
-    if (destination !== target || !active || insertionError) return;
-    if (error || id === null || id === undefined) throw error || Error("No saved destination.");
-    await runtime.Call.ByName(services.window + "CheckDestination", id);
-  } catch (error) {
-    if (destination === target && active) markInsertionLost(error);
-    return;
-  }
-  if (destination === target && active && !insertionError)
-    focusCheckTimer = setTimeout(() => monitorDestination(target), 350);
 }
 
 // The same already-formatted snapshot feeds the overlay, expanded view and
@@ -555,7 +536,6 @@ function syncMic() {
       sessionFinished = new Promise(resolve => { completeSession = resolve; });
       insertionError = "";
       captureMode = held && !latched ? "shortcut" : "mouse";
-      clearTimeout(focusCheckTimer);
       clearTimeout(historyNoticeTimer);
       historyNotice = false;
       destination = revisionTransport = null;
@@ -569,7 +549,6 @@ function syncMic() {
           if (error || id === null || id === undefined) throw error || Error("No saved destination.");
           return await runtime.Call.ByName(services.window + "ReviseDictation", id, text, final);
         }, markInsertionLost);
-        void monitorDestination(target);
       }
       captureText = "";
       captureLevels = [0, 0, 0, 0, 0];
@@ -579,7 +558,6 @@ function syncMic() {
       showDictationText();
       dictation.start(device);
     } else {
-      clearTimeout(focusCheckTimer);
       capturePhase = "transcribing";
       captureLevels = [0, 0, 0, 0, 0];
       publishCaptureOverlay();
@@ -1125,7 +1103,6 @@ if (externalPanel) {
           inserting = true;
           held = latched = active = false;
           updateMicControls();
-          clearTimeout(focusCheckTimer);
           const target = destination;
           const transport = revisionTransport;
           const mode = captureMode;
