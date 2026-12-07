@@ -927,7 +927,7 @@ $$("[data-palettes]").forEach(group => {
   }
 });
 $$("[data-layout]").forEach(button => button.onclick = () => changeLayout(button.dataset.layout));
-$("[data-mic]").forEach(button => button.onclick = () => {
+$$("[data-mic]").forEach(button => button.onclick = () => {
   if (native && active && captureMode === "shortcut") return;
   latched = !active;
   if (active) held = false;

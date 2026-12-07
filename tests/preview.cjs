@@ -34,7 +34,10 @@ async function main() {
       const context = await browser.newContext({permissions: ["clipboard-read", "clipboard-write"]});
       const page = await context.newPage();
       const errors = [];
-      page.on("pageerror", error => errors.push(error.message));
+      page.on("pageerror", error => {
+        errors.push(error.message);
+        console.error("Browser JavaScript error:", error.stack || error.message);
+      });
       page.setDefaultTimeout(8000);
       await page.addInitScript(() => {
         navigator.mediaDevices.getUserMedia = async () => {
@@ -117,6 +120,7 @@ async function main() {
       assert.deepEqual(errors, []);
       checkpoint = "model-selector";
       const settings = await context.newPage();
+      settings.on("pageerror", error => console.error("Settings JavaScript error:", error.stack || error.message));
       await settings.setViewportSize({width: 460, height: 645});
       await settings.addInitScript(() => {
         let microphoneOpen = false;
