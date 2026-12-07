@@ -9,6 +9,20 @@ import (
 	"unsafe"
 )
 
+type foregroundSnapshot struct {
+	window uintptr
+	target focusTarget
+}
+type shortcutSnapshot struct {
+	target focusTarget
+	epoch uint64
+}
+
+func (s *WindowService) rememberedWindow() uintptr {
+	if previous:=s.previousFocus.Load();previous!=nil{return previous.window}
+	return 0
+}
+
 func (s *WindowService) rememberForeground(window uintptr) {
 	var process uint32
 	thread, _, _ := getWindowThreadProcessID.Call(window, uintptr(unsafe.Pointer(&process)))
@@ -16,12 +30,12 @@ func (s *WindowService) rememberForeground(window uintptr) {
 		return
 	}
 	target := focusForWindow(window)
-	s.focusMu.Lock()
-	if target.window != 0 || window != s.previousWindow {
-		s.previousTarget = target
+	// WinEvent runs on the hook message thread. Publish without waiting
+	// for a mutex held by a Wails service or another window thread.
+	if previous:=s.previousFocus.Load();target.window==0 && previous!=nil && previous.window==window {
+		target=previous.target
 	}
-	s.previousWindow = window
-	s.focusMu.Unlock()
+	s.previousFocus.Store(&foregroundSnapshot{window:window,target:target})
 }
 
 // CaptureDestination records an external target once, before the decoder
@@ -30,20 +44,25 @@ func (s *WindowService) CaptureDestination(pushToTalk bool) (uint64,error) {
 	s.insertionMu.Lock()
 	defer s.insertionMu.Unlock()
 	if !revisionHooksReady.Load() { return 0,fmt.Errorf("input hooks are not ready") }
-	s.focusMu.Lock()
-	target,epoch := s.pushTarget,s.pushEpoch
-	if !pushToTalk {
-		epoch=revisionEpoch.Load()
+	var target focusTarget
+	epoch:=revisionEpoch.Load()
+	if pushToTalk {
+		if previous:=s.pushFocus.Load();previous!=nil {
+			target,epoch=previous.target,previous.epoch
+		}
+	} else {
 		target=currentFocus()
 		if target.process==uint32(os.Getpid()) || target.window==0 {
-			target=focusForWindow(s.previousWindow)
-			if target.window==0 { target=s.previousTarget }
+			if previous:=s.previousFocus.Load();previous!=nil {
+				target=focusForWindow(previous.window)
+				if target.window==0 {target=previous.target}
+			}
 		}
 	}
 	if target.window==0 || target.process==uint32(os.Getpid()) {
-		s.focusMu.Unlock()
 		return 0,fmt.Errorf("no external text destination had focus")
 	}
+	s.focusMu.Lock()
 	s.destinationID++
 	id:=s.destinationID
 	s.destination=target
@@ -70,9 +89,7 @@ func (s *WindowService) restoreRevisionTarget(target focusTarget) error {
 	var process uint32
 	thread,_,_:=getWindowThreadProcessID.Call(target.window,uintptr(unsafe.Pointer(&process)))
 	background:=focusForWindow(target.window)
-	s.focusMu.Lock()
-	previous:=s.previousWindow
-	s.focusMu.Unlock()
+	previous:=s.rememberedWindow()
 	if foreground!=uintptr(s.window.NativeWindow()) || previous!=target.window ||
 		uint32(thread)!=target.thread || process!=target.process ||
 		(background.window!=0 && background!=target) || s.panelOpen.Load() {

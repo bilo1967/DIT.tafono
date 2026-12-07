@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 	"runtime"
-	"os"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -189,7 +188,7 @@ func runHotkey(onEvent func(hotkeyEvent), onForeground func(uintptr)) error {
 	// Mouse clicks in an external editor can move its caret without changing
 	// the focused HWND. Invalidate the revision rather than deleting text at
 	// the new position. Clicks in our own compact bar are not editing input.
-	mouseHook, err := installRevisionMouseHook(module, uint32(os.Getpid()))
+	mouseHook, err := installRevisionMouseHook(module)
 	if err != nil { return err }
 	defer unhookWindowsHookEx.Call(mouseHook)
 	revisionHooksReady.Store(true)

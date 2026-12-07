@@ -54,10 +54,8 @@ type WindowService struct {
 
 	insertionMu sync.Mutex
 	focusMu sync.Mutex
-	previousWindow uintptr
-	previousTarget focusTarget
-	pushTarget focusTarget
-	pushEpoch uint64
+	previousFocus atomic.Pointer[foregroundSnapshot]
+	pushFocus atomic.Pointer[shortcutSnapshot]
 	destination focusTarget
 	restoreDestination bool
 	destinationID uint64
@@ -202,10 +200,7 @@ func (s *WindowService) startHotkey() {
 					return
 				}
 				target := currentFocus()
-				s.focusMu.Lock()
-				s.pushTarget = target
-				s.pushEpoch = revisionEpoch.Load()
-				s.focusMu.Unlock()
+				s.pushFocus.Store(&shortcutSnapshot{target:target,epoch:revisionEpoch.Load()})
 			}
 			// Publish only the latest state if the frontend is slow.
 			select {

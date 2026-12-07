@@ -5,6 +5,7 @@ package desktop
 import (
 	"fmt"
 	"syscall"
+	"unsafe"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -14,6 +15,8 @@ const (
 	wsExNoActivate = 0x08000000
 	wmMouseActivate = 0x0021
 	wmNCDestroy = 0x0082
+	wmWindowPosChanged = 0x0047
+	wmShowWindow = 0x0018
 	maNoActivate = 3 // Deliver the click without activating the window.
 	compactSubclassID = 1
 )
@@ -65,6 +68,7 @@ func (s *WindowService) configureCompactWindow(compact bool) error {
 		if ok == 0 {
 			return fmt.Errorf("SetWindowPos: %w", err)
 		}
+		updateRevisionBarBounds(hwnd)
 		return nil
 	})
 }
@@ -77,10 +81,31 @@ func (s *WindowService) compactWindowProc(hwnd uintptr, msg uint32, wParam, lPar
 		return maNoActivate
 	}
 	if msg == wmNCDestroy {
+		revisionBarBounds.Store(nil)
 		removeWindowSubclass.Call(hwnd, s.compactSubclass, id)
 	}
 	result, _, _ := defSubclassProc.Call(hwnd, uintptr(msg), wParam, lParam)
+	if msg == wmWindowPosChanged || msg == wmShowWindow {
+		updateRevisionBarBounds(hwnd)
+	}
 	return result
+}
+
+// This runs on the main window's owning thread, never the hook thread.
+func updateRevisionBarBounds(hwnd uintptr) {
+	visible, _, _ := user32.NewProc("IsWindowVisible").Call(hwnd)
+	minimized, _, _ := isIconic.Call(hwnd)
+	if visible == 0 || minimized != 0 {
+		revisionBarBounds.Store(nil)
+		return
+	}
+	bounds := new(rect)
+	ok, _, _ := getWindowRect.Call(hwnd, uintptr(unsafe.Pointer(bounds)))
+	if ok == 0 {
+		revisionBarBounds.Store(nil)
+		return
+	}
+	revisionBarBounds.Store(bounds)
 }
 
 // restorePreviousForeground is a best-effort fallback, only when one of our
@@ -91,9 +116,7 @@ func (s *WindowService) restorePreviousForeground(own ...uintptr) {
 		if hwnd == 0 || foreground != hwnd {
 			continue
 		}
-		s.focusMu.Lock()
-		previous := s.previousWindow
-		s.focusMu.Unlock()
+		previous := s.rememberedWindow()
 		if previous != 0 && focusForWindow(previous).window != 0 {
 			setForegroundWindow.Call(previous)
 		}
