@@ -1,3 +1,9 @@
+Incremental insertion: microphone-button sessions append the stable text prefix
+on final packets; the editable tail is flushed on stop. The native destination
+lease remains valid until the final flush. Ctrl+Win still inserts at release.
+The app does not use backspaces to revise an external text field; unexpected
+revisions or target failures stop insertion and preserve the transcript in Clipboard.
+
 Compact bar update: native WS_EX_NOACTIVATE and WM_MOUSEACTIVATE handling;
 expanded view and modal panels remain focusable. Real WebView2 mouse activation
 and drag behavior must be tested on a desktop Windows session.

@@ -51,6 +51,7 @@ type WindowService struct {
 	panelViews map[string]*application.WebviewWindow
 	panelRevision uint64
 
+	insertionMu sync.Mutex
 	focusMu sync.Mutex
 	previousWindow uintptr
 	previousTarget focusTarget

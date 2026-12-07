@@ -128,7 +128,8 @@ export function createDictation({openStream, getCommands, onStatus, onReady = ()
 
   function start(device) {
     if (session) return false;
-    const current = session = {assembler: createKrokoAssembler(getCommands), frames: [], started: performance.now()};
+    const commands = getCommands();
+    const current = session = {assembler: createKrokoAssembler(() => commands), frames: [], started: performance.now()};
     onStatus("Loading Kroko…");
     try {
       const stream = current.stream = openStream();
@@ -153,7 +154,8 @@ export function createDictation({openStream, getCommands, onStatus, onReady = ()
             onPartial(packet.text);
             break;
           case "final":
-            onFinal(current.assembler.push(packet.tokenText || packet.text));
+            current.assembler.push(packet.tokenText || packet.text);
+            onFinal(current.assembler.text, current.assembler.stable);
             onPartial("");
             break;
           case "done":
@@ -186,4 +188,44 @@ export function createDictation({openStream, getCommands, onStatus, onReady = ()
   }
 
   return {start, stop, get busy() { return Boolean(session); }};
+}
+
+// Serialize appends to an external application. Only the unsent suffix is
+// inserted, and an unexpected revision or failed insertion stops further
+// writes. The full transcript remains available in the application's history.
+export function createInsertionQueue(write, onError = () => {}) {
+  let requested = "";
+  let written = "";
+  let pending = Promise.resolve();
+  let failure = null;
+
+  function fail(error) {
+    if (failure) return;
+    failure = error instanceof Error ? error : new Error(String(error));
+    onError(failure);
+  }
+
+  function update(full, prefix) {
+    if (failure) return;
+    if (!full.startsWith(requested) || !full.startsWith(prefix)) {
+      fail(new Error("The recognizer revised text already sent to the destination."));
+      return;
+    }
+    if (prefix.length <= requested.length) return;
+    requested = prefix;
+    pending = pending.then(async () => {
+      if (failure || requested === written) return;
+      const next = requested;
+      await write(next.slice(written.length));
+      written = next;
+    }).catch(fail);
+  }
+
+  async function finish(full, flush = true) {
+    if (flush) update(full, full);
+    await pending;
+    return failure;
+  }
+
+  return {update, finish, get written() { return written; }};
 }

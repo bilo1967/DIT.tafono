@@ -48,22 +48,55 @@ function reviewKrokoText(text) {
     (_,spaces,letter)=>spaces+letter.toLocaleUpperCase("it-IT"));
 }
 
+// External text fields cannot replace a whole subtitle snapshot. Hold the
+// last native word and any suffix that might grow into a voice command.
+// Punctuation and whitespace at the cut can also be revised by Kroko.
+export function stableDictationPrefix(raw, rendered, commands) {
+  const tokens = [...raw.matchAll(/\S+/gu)];
+  if (!tokens.length) return "";
+  let cut = tokens.at(-1).index;
+  for (const {t} of normalizeVoiceCommands(commands)) {
+    const trigger = t.trim().toLocaleLowerCase("it-IT");
+    if (!trigger) continue;
+    // A future segment may complete a trigger crossing the current boundary,
+    // including a trigger whose final word has not yet been fully decoded.
+    for (let start = Math.max(0, raw.length - trigger.length - 2); start < cut; start++) {
+      if (start > 0 && /[\p{L}\p{N}]$/u.test(raw.slice(0, start))) continue;
+      const suffix = raw.slice(start).toLocaleLowerCase("it-IT");
+      if (trigger.startsWith(suffix)) {
+        cut = start;
+        break;
+      }
+    }
+  }
+  const candidate = reviewKrokoText(krokoReplaceCommands(raw.slice(0, cut), commands))
+    .replace(/#M[ \t]*$/u, "")
+    .replace(/[\s\p{P}\p{S}]+$/u, "");
+  // A cut inside a complete command can produce a different rendering.
+  // Wait for another final rather than guessing or rewriting the target.
+  return rendered.startsWith(candidate) ? candidate : "";
+}
+
 // Send every complete recognition result immediately. Reprocess the cumulative
 // native text when later segments supply punctuation or finish a voice command:
 // the Room already replaces the previous subtitle snapshot by revision number.
 export function createKrokoAssembler(getCommands=()=>[]) {
   let rawText="";
   let rendered="";
+  let stable="";
   return {
     push(raw) {
       // Token spacing is significant: never trim or insert separators here.
       rawText+=String(raw??"");
-      rendered=reviewKrokoText(krokoReplaceCommands(rawText,getCommands()));
+      const commands=getCommands();
+      rendered=reviewKrokoText(krokoReplaceCommands(rawText,commands));
+      stable=stableDictationPrefix(rawText,rendered,commands);
       return rendered;
     },
     flush(){return rendered;},
     discardPending(){},
-    reset(){rawText="";rendered="";},
+    reset(){rawText="";rendered="";stable="";},
+    get stable(){return stable;},
     get pending(){return "";},
     get text(){return rendered;}
   };

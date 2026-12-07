@@ -54,6 +54,9 @@ let renderedModels = "";
 let hasProKey = false;
 let dictation;
 let destination;
+let insertionQueue;
+let progressiveInsertion = false;
+let createInsertionQueue;
 let inserting = false;
 let capturePhase = "";
 let captureFinal = "";
@@ -187,7 +190,7 @@ function publishCaptureOverlay() {
   if (!runtime || externalPanel || (!capturePhase && !overlayVisible)) return;
   overlayVisible = Boolean(capturePhase);
   const footer = capturePhase === "transcribing" ? "Finishing dictation" :
-    modelStatus || (held ? "Release Ctrl+Win to paste" : "Click mic or press Ctrl+Win to finish");
+    modelStatus || (held && !progressiveInsertion ? "Release Ctrl+Win to paste" : "Click mic or release Ctrl+Win to finish");
   queuedOverlay = {
     phase: capturePhase, compact: layout === "compact", language: captureLanguage,
     text: captureFinal + capturePartial, footer, palette: root.dataset.palette, levels: [...captureLevels]
@@ -502,7 +505,15 @@ function syncMic() {
     active = next;
     updateMicControls();
     if (active) {
-      destination = runtime.Call.ByName(services.window + "CaptureDestination", held && !latched).catch(() => null);
+      const pushToTalk = held && !latched;
+      destination = runtime.Call.ByName(services.window + "CaptureDestination", pushToTalk).catch(() => null);
+      const target = destination;
+      progressiveInsertion = !pushToTalk;
+      insertionQueue = createInsertionQueue(async text => {
+        const id = await target;
+        if (id === null || id === undefined) throw Error("No saved destination.");
+        await runtime.Call.ByName(services.window + "AppendDictation", id, text);
+      }, () => showNotice("Could not continue inserting text. The transcript is available in Clipboard."));
       capturePhase = "listening";
       captureFinal = capturePartial = "";
       captureLevels = [0, 0, 0, 0, 0];
@@ -1026,7 +1037,9 @@ if (externalPanel) {
   if (native) {
     try {
       runtime = await import("/wails/runtime.js");
-      const {createDictation} = await import("./dictation.js");
+      const dictationModule = await import("./dictation.js");
+      const {createDictation} = dictationModule;
+      createInsertionQueue = dictationModule.createInsertionQueue;
       dictation = createDictation({
         openStream: () => runtime.Stream("kroko-audio"),
         getCommands: () => commands.map(([t, r]) => ({t, r})),
@@ -1035,34 +1048,38 @@ if (externalPanel) {
           captureLanguage = language || captureLanguage;
           publishCaptureOverlay();
         },
-        onFinal: receiveDictation,
+        onFinal: (text, stable) => {
+          receiveDictation(text);
+          if (progressiveInsertion && !held) insertionQueue?.update(text, stable);
+        },
         onPartial: showDictationText,
         onLevel: pulse,
         onEnd: async (error, text) => {
           held = latched = active = false;
           updateMicControls();
           const target = destination;
-          destination = null;
-          if (error) {
-            endCaptureOverlay();
-            displayStatus(error);
-            showNotice(error);
-            return;
-          }
-          if (!text) {
-            endCaptureOverlay();
-            return;
-          }
+          const queue = insertionQueue;
+          destination = insertionQueue = null;
+          progressiveInsertion = false;
           inserting = true;
           try {
-            const id = await target;
-            if (id === null || id === undefined) throw Error("No saved destination.");
-            await runtime.Call.ByName(services.window + "InsertDictation", id, text);
-          } catch (error) {
-            showNotice("Could not insert text. You can copy it from Clipboard.");
+            // Normal stop flushes the editable tail. On an ASR failure do not
+            // write additional text, but keep completed segments in Clipboard.
+            await queue?.finish(text || "", !error);
           } finally {
+            try {
+              const id = await target;
+              if (id !== null && id !== undefined)
+                await runtime.Call.ByName(services.window + "ReleaseDestination", id);
+            } catch (releaseError) {
+              console.error("Destination:", releaseError);
+            }
             inserting = false;
             endCaptureOverlay();
+          }
+          if (error) {
+            displayStatus(error);
+            showNotice(error);
           }
         }
       });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createDictation } from "../frontend/dictation.js";
+import { createDictation, createInsertionQueue } from "../frontend/dictation.js";
 
 test("buffers audio while loading, drains the recorder and accepts the last final", async t => {
   const microphone = {getTracks: () => [{stop() {}}]};
@@ -73,4 +73,47 @@ test("buffers audio while loading, drains the recorder and accepts the last fina
   assert.deepEqual(endings, [{error: undefined, text: "Una prova."}]);
   assert.equal(session.busy, false);
   assert.ok(statuses.includes("Finishing…"));
+});
+
+test("incremental insertion writes only new text and flushes the final tail", async () => {
+  const calls = [];
+  let release;
+  const first = new Promise(resolve => { release = resolve; });
+  const queue = createInsertionQueue(async delta => {
+    calls.push(delta);
+    if (calls.length === 1) await first;
+  });
+  queue.update("In fondo al via", "In fondo al");
+  await Promise.resolve();
+  assert.deepEqual(calls, ["In fondo al"]);
+  queue.update("In fondo al viale d'ingresso", "In fondo al viale");
+  queue.update("In fondo al viale d'ingresso. Poi", "In fondo al viale d'ingresso");
+  const done = queue.finish("In fondo al viale d'ingresso. Poi");
+  release();
+  assert.equal(await done, null);
+  assert.equal(calls.join(""), "In fondo al viale d'ingresso. Poi");
+  assert.equal(queue.written, calls.join(""));
+});
+
+test("unexpected revision never deletes or resends already committed text", async () => {
+  const calls = [], errors = [];
+  const queue = createInsertionQueue(async text => calls.push(text), error => errors.push(error));
+  queue.update("Una frase finale", "Una frase");
+  await Promise.resolve();
+  await Promise.resolve();
+  queue.update("Una storia nuova", "Una storia");
+  assert.ok(await queue.finish("Una storia nuova"));
+  assert.deepEqual(calls, ["Una frase"]);
+  assert.equal(errors.length, 1);
+});
+
+test("a failed destination stops queued writes; ASR failure does not flush", async () => {
+  const calls = [];
+  const queue = createInsertionQueue(async text => { calls.push(text); throw new Error("focus lost"); });
+  queue.update("Prima parte", "Prima");
+  assert.ok(await queue.finish("Prima parte"));
+  assert.equal(calls.length, 1);
+  const stopped = createInsertionQueue(async text => calls.push(text));
+  assert.equal(await stopped.finish("Not inserted", false), null);
+  assert.equal(calls.length, 1);
 });

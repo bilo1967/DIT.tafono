@@ -97,3 +97,35 @@ test('Kroko renders adjacent parentheses and curly quotes without inner spaces',
  a.push('Una parentesi aperta parola');
  assert.equal(a.push(' parentesi chiusa e virgolette apri salve virgolette chiudi'),'Una (parola) e “salve”');
 });
+
+test("stable prefix holds the last native word and joins its continuation", () => {
+  const a = create();
+  assert.equal(a.push("in fondo al via"), "In fondo al via");
+  assert.equal(a.stable, "In fondo al");
+  assert.equal(a.push("le d'ingresso"), "In fondo al viale d'ingresso");
+  assert.equal(a.stable, "In fondo al viale");
+  assert.equal(a.push(". Poi ripartiamo"), "In fondo al viale d'ingresso. Poi ripartiamo");
+  assert.equal(a.stable, "In fondo al viale d'ingresso. Poi");
+});
+
+test("stable prefix does not emit a voice command spanning finals", () => {
+  const a = create();
+  a.push("questa frase va a");
+  assert.equal(a.stable, "Questa frase va");
+  a.push(" ca");
+  assert.equal(a.stable, "Questa frase va");
+  a.push("po, poi continuiamo");
+  assert.equal(a.text, "Questa frase va\npoi continuiamo");
+  assert.equal(a.stable, "Questa frase va\npoi");
+});
+
+test("deferred punctuation cannot revise the already stable prefix", () => {
+  const a = create();
+  a.push("salutiamo tutti punto");
+  assert.equal(a.stable, "Salutiamo tutti");
+  a.push(" fermo");
+  assert.equal(a.stable, "Salutiamo tutti");
+  a.push(", poi riprendiamo");
+  assert.equal(a.text, "Salutiamo tutti. Poi riprendiamo");
+  assert.equal(a.stable, "Salutiamo tutti. Poi");
+});

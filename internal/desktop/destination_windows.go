@@ -57,14 +57,17 @@ func (s *WindowService) CaptureDestination(pushToTalk bool) uint64 {
 	return id
 }
 
-func (s *WindowService) InsertDictation(id uint64, text string) error {
+// AppendDictation keeps the captured control for successive final segments.
+func (s *WindowService) AppendDictation(id uint64, text string) error {
+	s.insertionMu.Lock()
+	defer s.insertionMu.Unlock()
 	s.focusMu.Lock()
 	if id != s.destinationID {
 		s.focusMu.Unlock()
 		return fmt.Errorf("a new dictation has started")
 	}
 	target, restore := s.destination, s.restoreDestination
-	s.destination = focusTarget{}
+	previous := s.previousWindow
 	s.focusMu.Unlock()
 
 	if text == "" {
@@ -80,7 +83,7 @@ func (s *WindowService) InsertDictation(id uint64, text string) error {
 		var process uint32
 		thread, _, _ := getWindowThreadProcessID.Call(target.window, uintptr(unsafe.Pointer(&process)))
 		background := focusForWindow(target.window)
-		if foreground != uintptr(s.window.NativeWindow()) || uint32(thread) != target.thread ||
+		if foreground != uintptr(s.window.NativeWindow()) || previous != target.window || uint32(thread) != target.thread ||
 			process != target.process || (background.window != 0 && background != target) {
 			return fmt.Errorf("the original destination no longer has focus")
 		}
@@ -95,4 +98,22 @@ func (s *WindowService) InsertDictation(id uint64, text string) error {
 		}
 	}
 	return insertAtFocus(target, text)
+}
+
+// ReleaseDestination closes only this dictation's destination lease.
+func (s *WindowService) ReleaseDestination(id uint64) {
+	s.insertionMu.Lock()
+	defer s.insertionMu.Unlock()
+	s.focusMu.Lock()
+	defer s.focusMu.Unlock()
+	if id == s.destinationID {
+		s.destination = focusTarget{}
+		s.restoreDestination = false
+	}
+}
+
+// InsertDictation retains the one-shot entry point for older frontends.
+func (s *WindowService) InsertDictation(id uint64, text string) error {
+	defer s.ReleaseDestination(id)
+	return s.AppendDictation(id, text)
 }
