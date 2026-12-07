@@ -1,3 +1,10 @@
+Tail timeout and insertion guard: finalized text is released after 1500 ms,
+with one serialized writer and a cumulative idempotent Go-side ledger. Modal
+editors take precedence over capture overlay/window promotion. An unexpected
+late revision of already written text still stops insertion rather than deleting
+external text; the full transcript remains in Clipboard. Actual reported repeated
+words and editor z-order require verification in the user's Windows session.
+
 Push-to-talk experiment: progressive TryAppendDictation checks the physical
 captured Ctrl chord and delivered keyboard state, sends Ctrl-up / Unicode /
 marked Ctrl-down in one SendInput batch, and refuses stale Ctrl restores.

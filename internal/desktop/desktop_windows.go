@@ -59,6 +59,7 @@ type WindowService struct {
 	destination focusTarget
 	restoreDestination bool
 	destinationID uint64
+	insertion insertionLedger // protected by insertionMu
 }
 
 func Run() error {

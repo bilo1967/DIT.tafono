@@ -190,56 +190,117 @@ export function createDictation({openStream, getCommands, onStatus, onReady = ()
   return {start, stop, get busy() { return Boolean(session); }};
 }
 
-// Serialize appends to an external application. Only the unsent suffix is
-// inserted, and an unexpected revision or failed insertion stops further
-// writes. The full transcript remains available in the application's history.
-export function createInsertionQueue(write, onError = () => {}) {
+// Maximum time to keep the tail of a final recognition result. Interim
+// packets never postpone this deadline or get inserted themselves.
+export const dictationTailDelay = 1500;
+
+// Serialize cumulative snapshots. The native writer also checks the cumulative
+// prefix, so even a repeated bridge request cannot append the same text twice.
+// Keep mutable suffixes out of the target until a new final or the timeout.
+export function createInsertionQueue(write, onError = () => {}, {
+  tailDelay = dictationTailDelay,
+  setTimer = (callback, delay) => setTimeout(callback, delay),
+  clearTimer = handle => clearTimeout(handle)
+} = {}) {
   let wanted = "";
   let written = "";
   let inFlight = "";
+  let latest = "";
   let pending = Promise.resolve();
+  let running = false;
+  let revision = 0;
+  let finishing = false;
+  let closed = false;
+  let timer = null;
   let failure = null;
   let deferred = false;
 
+  function cancelTail() {
+    if (timer !== null) clearTimer(timer);
+    timer = null;
+  }
+
   function fail(error) {
     if (failure) return;
+    cancelTail();
     failure = error instanceof Error ? error : new Error(String(error));
     onError(failure);
   }
 
-  function schedule(full, prefix, final) {
+  // One pump owns all writes, including the final flush. A rejected modifier
+  // check is retried only after a new snapshot, the timeout or normal stop.
+  async function pump() {
+    try {
+      while (!failure && wanted !== written) {
+        const version = revision;
+        const next = wanted;
+        const final = finishing;
+        inFlight = next;
+        try {
+          const accepted = await write(next.slice(written.length), final, next);
+          if (accepted === false) {
+            if (final) throw new Error("The final text could not be inserted.");
+            deferred = true;
+            if (version === revision) break;
+          } else {
+            deferred = false;
+            written = next;
+          }
+        } finally {
+          inFlight = "";
+        }
+      }
+    } catch (error) {
+      fail(error);
+    } finally {
+      running = false;
+    }
+  }
+
+  function schedule(full, prefix) {
     if (failure) return;
-    // Unsent text may be revised, particularly after a deferred modifier
-    // check. Only the committed and in-flight prefixes are protected.
+    // Once sent, text may not be blindly rewritten in a different application.
     if (!full.startsWith(written) || !full.startsWith(inFlight) || !full.startsWith(prefix)) {
       fail(new Error("The recognizer revised text already sent to the destination."));
       return;
     }
     const protectedPrefix = inFlight.length > written.length ? inFlight : written;
     wanted = prefix.length > protectedPrefix.length ? prefix : protectedPrefix;
-    pending = pending.then(async () => {
-      if (failure || wanted === written) return;
-      const next = wanted;
-      inFlight = next;
-      try {
-        const accepted = await write(next.slice(written.length), final);
-        if (accepted === false) {
-          if (final) throw new Error("The final text could not be inserted.");
-          deferred = true;
-        } else {
-          deferred = false;
-          written = next;
-        }
-      } finally {
-        inFlight = "";
-      }
-    }).catch(fail);
+    revision++;
+    if (!running && wanted !== written) {
+      running = true;
+      pending = Promise.resolve().then(pump);
+    }
   }
 
-  function update(full, prefix) { schedule(full, prefix, false); }
+  function update(full, prefix) {
+    if (closed || failure) return;
+    const changed = full !== latest;
+    latest = full;
+    schedule(full, prefix);
+    if (!changed || failure) return;
+    cancelTail();
+    if (full === prefix) return;
+    timer = setTimer(() => {
+      timer = null;
+      if (closed || failure) return;
+      // Do not commit trailing spaces or a pending capitalization marker:
+      // subsequent punctuation or a command can still consume them.
+      const tail = latest.replace(/#M[ \t]*$/u, "").replace(/[ \t]+$/u, "");
+      schedule(latest, tail);
+    }, tailDelay);
+  }
 
   async function finish(full, flush = true) {
-    if (flush) schedule(full, full, true);
+    if (!closed) {
+      closed = true;
+      cancelTail();
+      if (flush) {
+        finishing = true;
+        latest = full;
+        schedule(full, full);
+      }
+    }
     await pending;
     return failure;
   }

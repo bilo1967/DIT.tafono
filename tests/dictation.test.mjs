@@ -136,3 +136,98 @@ test("modifier deferral retains unsent text and final flush retries it", async (
   assert.equal(queue.deferred, false);
   assert.deepEqual(calls.at(-1), {text: "Una storia nuova", final: true});
 });
+
+function manualTailTimer() {
+  let next = 0;
+  const timers = new Map();
+  return {
+    options: {
+      setTimer(callback, delay) {
+        assert.equal(delay, 1500);
+        const id = ++next;
+        timers.set(id, callback);
+        return id;
+      },
+      clearTimer(id) { timers.delete(id); }
+    },
+    fire() {
+      const current = [...timers.values()];
+      timers.clear();
+      current.forEach(callback => callback());
+    },
+    get size() { return timers.size; }
+  };
+}
+
+test("a paused final releases the remaining word after 1500 ms without ending the session", async () => {
+  const clock = manualTailTimer(), calls = [];
+  const queue = createInsertionQueue(async (delta, final, prefix) => {
+    calls.push({delta, final, prefix});
+    return true;
+  }, undefined, clock.options);
+  queue.update("Una frase", "Una");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(queue.written, "Una");
+  assert.equal(clock.size, 1);
+  // Unchanged packets do not postpone the timer.
+  queue.update("Una frase", "Una");
+  assert.equal(clock.size, 1);
+  clock.fire();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(queue.written, "Una frase");
+  assert.equal(calls.at(-1).final, false);
+  queue.update("Una frase. Poi continuo", "Una frase. Poi");
+  assert.equal(await queue.finish("Una frase. Poi continuo"), null);
+  assert.equal(calls.map(x => x.delta).join(""), "Una frase. Poi continuo");
+  assert.equal(calls.at(-1).prefix, "Una frase. Poi continuo");
+  assert.equal(clock.size, 0);
+});
+
+test("a newer final replaces the pending tail and timeout never emits trailing spaces", async () => {
+  const clock = manualTailTimer(), calls = [];
+  const queue = createInsertionQueue(async delta => { calls.push(delta); }, undefined, clock.options);
+  queue.update("Una storia. Punto", "Una storia");
+  await new Promise(resolve => setImmediate(resolve));
+  queue.update("Una storia. ", "Una storia");
+  clock.fire();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.join(""), "Una storia.");
+  queue.update("Una storia. Ricomincio", "Una storia.");
+  await queue.finish("Una storia. Ricomincio");
+  assert.equal(calls.join(""), "Una storia. Ricomincio");
+});
+
+test("timeout and stop during an in-flight write share a single cumulative pump", async () => {
+  const clock = manualTailTimer(), calls = [];
+  let release;
+  const blocked = new Promise(resolve => { release = resolve; });
+  const queue = createInsertionQueue(async (delta, final, prefix) => {
+    calls.push({delta, final, prefix});
+    if (calls.length === 1) await blocked;
+    return true;
+  }, undefined, clock.options);
+  queue.update("Una frase", "Una");
+  await Promise.resolve();
+  clock.fire();
+  const finished = queue.finish("Una frase");
+  release();
+  assert.equal(await finished, null);
+  assert.deepEqual(calls.map(x => x.delta), ["Una", " frase"]);
+  assert.equal(calls.at(-1).final, true);
+  assert.equal(clock.size, 0);
+  clock.fire();
+  assert.equal(calls.length, 2);
+});
+
+test("a revision after a timed release cannot duplicate or delete external text", async () => {
+  const clock = manualTailTimer(), calls = [], errors = [];
+  const queue = createInsertionQueue(async delta => { calls.push(delta); }, error => errors.push(error), clock.options);
+  queue.update("Una frase a", "Una frase");
+  clock.fire();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.join(""), "Una frase a");
+  queue.update("Una frase\nsegue", "Una frase");
+  assert.ok(await queue.finish("Una frase\nsegue"));
+  assert.equal(calls.join(""), "Una frase a");
+  assert.equal(errors.length, 1);
+});

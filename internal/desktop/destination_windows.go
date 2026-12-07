@@ -42,6 +42,7 @@ func (s *WindowService) CaptureDestination(pushToTalk bool) uint64 {
 		target = focusTarget{}
 	}
 	s.destinationID++
+	s.insertion = insertionLedger{}
 	s.destination = target
 	s.restoreDestination = !pushToTalk
 	id := s.destinationID
@@ -59,26 +60,25 @@ func (s *WindowService) CaptureDestination(pushToTalk bool) uint64 {
 	return id
 }
 
-// AppendDictation flushes remaining text after stopping the microphone.
-func (s *WindowService) AppendDictation(id uint64, text string) error {
-	_, err := s.appendDictation(id, text, false)
-	return err
-}
-
-// TryAppendDictation appends without waiting for modifiers. False means that
-// the caller should keep the suffix buffered, rather than losing it.
-func (s *WindowService) TryAppendDictation(id uint64, text string) (bool, error) {
-	return s.appendDictation(id, text, true)
-}
-
-func (s *WindowService) appendDictation(id uint64, text string, progressive bool) (bool, error) {
+// WriteDictation receives a cumulative prefix, not a delta. The Go-side
+// ledger makes bridge replays idempotent and owns the last accepted offset.
+func (s *WindowService) WriteDictation(id uint64, prefix string, final bool) (bool, error) {
 	s.insertionMu.Lock()
 	defer s.insertionMu.Unlock()
 	s.focusMu.Lock()
-	if id != s.destinationID {
+	if id != s.destinationID || s.destination.window == 0 {
 		s.focusMu.Unlock()
-		return false, fmt.Errorf("a new dictation has started")
+		return false, fmt.Errorf("the dictation destination is no longer available")
 	}
+	s.focusMu.Unlock()
+	return s.insertion.write(prefix, func(text string) (bool, error) {
+		return s.appendDictation(text, !final)
+	})
+}
+
+// appendDictation runs with insertionMu held; it never retries a failed input.
+func (s *WindowService) appendDictation(text string, progressive bool) (bool, error) {
+	s.focusMu.Lock()
 	target, restore := s.destination, s.restoreDestination
 	previous := s.previousWindow
 	s.focusMu.Unlock()
@@ -128,11 +128,7 @@ func (s *WindowService) ReleaseDestination(id uint64) {
 	if id == s.destinationID {
 		s.destination = focusTarget{}
 		s.restoreDestination = false
+		s.insertion = insertionLedger{}
 	}
 }
 
-// InsertDictation retains the one-shot entry point for older frontends.
-func (s *WindowService) InsertDictation(id uint64, text string) error {
-	defer s.ReleaseDestination(id)
-	return s.AppendDictation(id, text)
-}

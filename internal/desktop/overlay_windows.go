@@ -53,6 +53,7 @@ type overlayWindow struct {
 
 	mu     sync.Mutex
 	state  CaptureOverlayState
+	panelOpen bool // protected by mu
 	target uintptr
 	main   uintptr
 
@@ -112,6 +113,24 @@ func (o *overlayWindow) update(state CaptureOverlayState, main, target uintptr) 
 	return nil
 }
 
+// Modal panels temporarily take precedence over capture overlays and main
+// window promotion. Refresh after closing even if no more audio arrives.
+func (o *overlayWindow) setPanelOpen(open bool) {
+	o.mu.Lock()
+	o.panelOpen = open
+	hwnd := o.hwnd
+	o.mu.Unlock()
+	if hwnd != 0 {
+		postMessage.Call(hwnd, wmOverlayUpdate, 0, 0)
+	}
+}
+
+func (o *overlayWindow) capturing() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.state.Phase != ""
+}
+
 func (o *overlayWindow) close() {
 	o.once.Do(func() {})
 	if o.ready == nil {
@@ -156,7 +175,9 @@ func (o *overlayWindow) run() {
 		close(o.ready)
 		return
 	}
+	o.mu.Lock()
 	o.hwnd = hwnd
+	o.mu.Unlock()
 	close(o.ready)
 
 	var msg message
@@ -198,8 +219,17 @@ func (o *overlayWindow) windowProc(hwnd uintptr, msg uint32, wParam, lParam uint
 // window. In compact mode, or when minimized by Windows, show the overlay.
 func (o *overlayWindow) refresh(hwnd uintptr) {
 	o.mu.Lock()
-	state, main, target := o.state, o.main, o.target
+	state, main, target, panelOpen := o.state, o.main, o.target, o.panelOpen
 	o.mu.Unlock()
+	if panelOpen {
+		// Do not change the main window's topmost group while it owns a
+		// modal: Windows can propagate that change to the editor.
+		if o.visible {
+			showWindow.Call(hwnd, 0)
+			o.visible = false
+		}
+		return
+	}
 
 	minimized, _, _ := isIconic.Call(main)
 	showOverlay := state.Phase != "" && (state.Compact || minimized != 0)

@@ -509,13 +509,14 @@ function syncMic() {
       destination = runtime.Call.ByName(services.window + "CaptureDestination", pushToTalk).catch(() => null);
       const target = destination;
       pushToTalkInsertion = pushToTalk;
-      insertionQueue = createInsertionQueue(async (text, final) => {
+      insertionQueue = createInsertionQueue(async (_delta, final, prefix) => {
         const id = await target;
         if (id === null || id === undefined) throw Error("No saved destination.");
-        if (!final) return await runtime.Call.ByName(services.window + "TryAppendDictation", id, text);
-        await runtime.Call.ByName(services.window + "AppendDictation", id, text);
-        return true;
-      }, () => showNotice("Could not continue inserting text. The transcript is available in Clipboard."));
+        return await runtime.Call.ByName(services.window + "WriteDictation", id, prefix, final);
+      }, error => {
+        console.error("Dictation insertion:", error);
+        showNotice("Could not continue inserting text. The transcript is available in Clipboard.");
+      });
       capturePhase = "listening";
       captureFinal = capturePartial = "";
       captureLevels = [0, 0, 0, 0, 0];
