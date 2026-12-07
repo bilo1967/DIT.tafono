@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bilo1967/DIT.tafono/internal/config"
+	shared "github.com/bilo1967/dit-asrlib/kroko"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -22,7 +24,7 @@ type ModelState struct {
 	Total int64 `json:"total"`
 	Error string `json:"error"`
 	Installed []string `json:"installed"`
-	HotWords HotWordsStatus `json:"hotWords"`
+	HotWords shared.HotWordsStatus `json:"hotWords"`
 }
 
 type ModelService struct {
@@ -30,7 +32,7 @@ type ModelService struct {
 	base string
 	mu sync.Mutex
 	state ModelState
-	current *krokoProcess
+	current *residentProcess
 	cancel context.CancelFunc
 	changed chan struct{}
 	gate chan struct{}
@@ -52,8 +54,8 @@ func newModelService(app *application.App, base string) *ModelService {
 	service := &ModelService{app: app, base: base, changed: make(chan struct{}), gate: make(chan struct{}, 1)}
 	service.state.Selected = defaultKrokoModel
 	service.state.Installed = []string{}
-	for _, model := range krokoCatalog {
-		if model.cached(base) { service.state.Installed = append(service.state.Installed, model.ID) }
+	for _, model := range shared.Models() {
+		if model.Cached(base) { service.state.Installed = append(service.state.Installed, model.ID) }
 	}
 	if cfg, err := loadKrokoConfig(); err == nil {
 		service.state.Selected = cfg.Model
@@ -61,7 +63,7 @@ func newModelService(app *application.App, base string) *ModelService {
 	return service
 }
 
-func (s *ModelService) Catalog() []krokoModel { return krokoCatalog }
+func (s *ModelService) Catalog() []shared.Model { return shared.Models() }
 
 func (s *ModelService) State() ModelState {
 	s.mu.Lock()
@@ -73,7 +75,7 @@ func (s *ModelService) snapshot() ModelState {
 	state := s.state
 	state.Installed = append([]string{}, state.Installed...)
 	if s.current != nil {
-		state.HotWords = s.current.hotWords
+		state.HotWords = s.current.HotWordsStatus()
 	}
 	return state
 }
@@ -90,14 +92,14 @@ func (s *ModelService) Startup() ModelState {
 	defer s.mu.Unlock()
 	if !s.started && !s.closing {
 		s.started = true
-		model, _ := krokoModelForID(s.state.Selected)
+		model, _ := shared.ModelForID(s.state.Selected)
 		s.start(model)
 	}
 	return s.snapshot()
 }
 
 func (s *ModelService) Select(id string) error {
-	model, err := krokoModelForID(id)
+	model, err := shared.ModelForID(id)
 	if err != nil { return err }
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -127,7 +129,7 @@ func (s *ModelService) ReloadHotWords() error {
 	if s.state.Active == "" {
 		return nil
 	}
-	model, err := krokoModelForID(s.state.Active)
+	model, err := shared.ModelForID(s.state.Active)
 	if err != nil {
 		return err
 	}
@@ -137,12 +139,12 @@ func (s *ModelService) ReloadHotWords() error {
 
 // A download or preparation never replaces the selected model until it can
 // accept sessions. A failed or cancelled switch leaves the current model warm.
-func (s *ModelService) start(model krokoModel) {
+func (s *ModelService) start(model shared.Model) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
 	s.state.Pending, s.state.Phase, s.state.Error = model.ID, "loading", ""
 	s.state.Bytes, s.state.Total = 0, 0
-	if !model.cached(s.base) { s.state.Phase = "downloading" }
+	if !model.Cached(s.base) { s.state.Phase = "downloading" }
 	s.publish()
 	done := make(chan struct{})
 	s.prepareDone = done
@@ -162,7 +164,7 @@ func (s *ModelService) Cancel(id string) {
 	}
 }
 
-func (s *ModelService) prepare(ctx context.Context, model krokoModel) {
+func (s *ModelService) prepare(ctx context.Context, model shared.Model) {
 	process, err := s.load(ctx, model)
 	defer func() {
 		if process != nil { process.close() }
@@ -191,7 +193,6 @@ func (s *ModelService) prepare(ctx context.Context, model krokoModel) {
 	if err == nil {
 		old := s.current
 		s.current, s.state.Active, s.state.Selected = process, model.ID, model.ID
-		go s.watch(process)
 		process = nil
 		if old != nil { old.close() }
 	}
@@ -203,15 +204,15 @@ func (s *ModelService) prepare(ctx context.Context, model krokoModel) {
 	s.reloadHotWords = false
 	s.publish()
 	if queued && s.state.Active != "" {
-		active, _ := krokoModelForID(s.state.Active)
+		active, _ := shared.ModelForID(s.state.Active)
 		s.start(active)
 	}
 }
 
-func (s *ModelService) load(ctx context.Context, model krokoModel) (*krokoProcess, error) {
-	if !model.cached(s.base) {
+func (s *ModelService) load(ctx context.Context, model shared.Model) (*residentProcess, error) {
+	if !model.Cached(s.base) {
 		client := &http.Client{Timeout: 20*time.Minute}
-		err := downloadKrokoModel(ctx, client, model.url(), model.path(s.base), model, func(bytes, total int64) {
+		err := shared.DownloadModel(ctx, client, model.URL(), model.Path(s.base), model, func(bytes, total int64) {
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			if ctx.Err() != nil || s.closing { return }
@@ -231,18 +232,19 @@ func (s *ModelService) load(ctx context.Context, model krokoModel) (*krokoProces
 	s.mu.Unlock()
 	cfg, err := loadKrokoConfig()
 	if err != nil { return nil, err }
-	return startKrokoProcess(ctx, s.base, model, cfg)
-}
-
-func (s *ModelService) watch(process *krokoProcess) {
-	<-process.done
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !s.closing && s.current == process {
-		s.current, s.state.Active = nil, ""
-		s.state.Error = "The local Kroko server stopped. Select a model in Settings to restart it."
-		s.publish()
+	cfg.Model = model.ID
+	var key string
+	if model.Pro {
+		key, err = config.ReadKrokoProKey()
+		if err != nil {
+			return nil, err
+		}
 	}
+	words, err := config.LoadPortableHotWords(s.base)
+	if err != nil {
+		return nil, err
+	}
+	return openResident(ctx, s.base, model, cfg, key, shared.HotWords{Text: words.Text, Boost: words.Boost})
 }
 
 func (s *ModelService) close() {
@@ -277,8 +279,19 @@ func (s *ModelService) streamAudio(conn *application.StreamConn) error {
 				s.mu.Unlock()
 				if process != nil {
 					defer func() { <-s.gate }()
-					model, _ := krokoModelForID(id)
-					return runKrokoAudio(conn, process, model)
+					model, _ := shared.ModelForID(id)
+					// RunAudio owns the stream and reports any transport error itself.
+					if err := shared.RunAudio(conn, process.Process, model, 0, shared.Diagnostics{}); err != nil {
+						s.mu.Lock()
+						if !s.closing && s.current == process {
+							s.current, s.state.Active = nil, ""
+							s.state.Error = "The local recognizer stopped: " + err.Error()
+							s.publish()
+						}
+						s.mu.Unlock()
+						process.close()
+					}
+					return nil
 				}
 				<-s.gate
 				continue

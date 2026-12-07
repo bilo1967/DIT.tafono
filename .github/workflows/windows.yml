@@ -20,7 +20,10 @@ jobs:
       - name: Resolve Go dependencies
         run: go mod tidy
       - name: Test
-        run: go test -mod=mod ./...
+        run: |
+          go test -mod=mod ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -mod=mod github.com/bilo1967/dit-asrlib/...
       - name: Build Windows desktop and verify version resources
         run: ./scripts/build-windows.ps1 -BuildNumber $env:GITHUB_RUN_NUMBER
       - name: Build original input test
@@ -34,7 +37,7 @@ jobs:
           $url = $env:KROKO_RUNTIME_URL
           $sha256 = $env:KROKO_RUNTIME_SHA256
           if (!$url -and !$sha256) {
-            $url = 'https://github.com/bilo1967/DIT.tafono/releases/download/kroko-pro-1.12.9-hotwords-724f9d99a9f6/Kroko-Pro-Windows-runtime-1.12.9-hotwords.tar.gz'
+            $url = 'https://github.com/bilo1967/dit-asrlib/releases/download/kroko-pro-1.12.9-hotwords-724f9d99a9f6/Kroko-Pro-Windows-runtime-1.12.9-hotwords.tar.gz'
             $sha256 = '7d559f58cc9073d791cd4850aa608411c30acdafc26c5b23c968b355306ab6fd'
           }
           if ($url -notmatch '^https://' -or $sha256 -notmatch '^[a-fA-F0-9]{64}$') {
@@ -71,14 +74,10 @@ jobs:
           $smokeRoot = Join-Path $env:RUNNER_TEMP 'dit-tafono-smoke'
           New-Item -ItemType Directory -Force $smokeRoot | Out-Null
           Copy-Item dist/* $smokeRoot -Recurse
-          $env:DIT_TAFONO_KROKO_SMOKE = $smokeRoot
-          $env:DIT_TAFONO_REQUIRE_HOTWORDS_RUNTIME = '1'
-          '{"--log-file":"config/kroko smoke.log","--num-threads":1}' | Set-Content -Encoding utf8NoBOM (Join-Path $smokeRoot 'kroko-pro/parameters.json')
-          go test -mod=mod -timeout 5m -v -run '^TestCommunityOnResidentKrokoServer$' ./internal/kroko
+          $env:DIT_ASRLIB_KROKO_SMOKE = $smokeRoot
+          '{"--num-threads":1}' | Set-Content -Encoding utf8NoBOM (Join-Path $smokeRoot 'config/parameters.json')
+          go test -mod=mod -timeout 10m -v -run '^TestCommunity' github.com/bilo1967/dit-asrlib/kroko
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (!(Test-Path (Join-Path $smokeRoot 'config/kroko smoke.log') -PathType Leaf)) {
-            throw 'Kroko did not resolve the extra log path relative to the application'
-          }
       - uses: actions/upload-artifact@v4
         with:
           name: DIT.tafono-windows-amd64

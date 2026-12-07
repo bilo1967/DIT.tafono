@@ -3,9 +3,8 @@ module github.com/bilo1967/DIT.tafono
 go 1.26.0
 
 require (
-	github.com/gorilla/websocket v1.5.3
+	github.com/bilo1967/dit-asrlib v0.0.0-20261205205441-b60c26c2144f
 	github.com/wailsapp/wails/v3 v3.1.0
-	golang.org/x/text v0.42.0
 )
 
 require (
@@ -13,6 +12,8 @@ require (
 	github.com/ebitengine/purego v0.11.1 // indirect
 	github.com/go-ole/go-ole v1.3.0 // indirect
 	github.com/godbus/dbus/v5 v5.2.2 // indirect
+	github.com/gorilla/websocket v1.5.3 // indirect
 	golang.org/x/sys v0.48.0 // indirect
 	golang.org/x/term v0.46.0 // indirect
+	golang.org/x/text v0.42.0 // indirect
 )

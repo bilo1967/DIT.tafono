@@ -1,3 +1,15 @@
+DIT.tafono Portable — ASR library migration
+7 dicembre 2026
+
+Migration branch experimental/asrlib-integration, based on the verified Build 35 branch.
+The application uses dit-asrlib b60c26c2144f (same revision as LS.DIT). Runtime binaries
+are downloaded from the library prerelease, retaining the existing checksum.
+The Wails bridge uses shared StartProcess/RunAudio; individual sessions do not own
+the model lifetime. Application-specific model selection, download progress and
+portable configuration remain local. The runtime override file is now config/parameters.json.
+
+Historical context follows (old backend paths and build instructions are historical):
+
 DIT.tafono Portable — contesto per riprendere il lavoro
 Aggiornato il 2 dicembre 2026
 

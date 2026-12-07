@@ -1,55 +1,45 @@
 package kroko
 
 import (
- "errors"
- "math"
-
- "github.com/bilo1967/DIT.tafono/internal/config"
+	"github.com/bilo1967/DIT.tafono/internal/config"
+	shared "github.com/bilo1967/dit-asrlib/kroko"
 )
 
-// KrokoConfig exposes endpoint timing for experiments without recompilation.
-type KrokoConfig struct {
- Model string `json:"model"`
- Rule1MinTrailingSilence float32 `json:"rule1MinTrailingSilence"`
- Rule2MinTrailingSilence float32 `json:"rule2MinTrailingSilence"`
- Rule3MinUtteranceLength float32 `json:"rule3MinUtteranceLength"`
-}
+// KrokoConfig uses the shared decoder settings; persistence belongs to the app.
+type KrokoConfig = shared.Config
+
+const defaultKrokoModel = "Kroko-IT-Community-64-L-Streaming-001.data"
 
 func defaultKrokoConfig() KrokoConfig {
- return KrokoConfig{
-  Model: defaultKrokoModel,
-  Rule1MinTrailingSilence: 0.25,
-  Rule2MinTrailingSilence: 0.125,
-  Rule3MinUtteranceLength: 10,
- }
-}
-
-func (cfg KrokoConfig) validate() error {
- values := []float32{cfg.Rule1MinTrailingSilence,cfg.Rule2MinTrailingSilence,cfg.Rule3MinUtteranceLength}
- for _, v := range values {
-  if v <= 0 || v > 120 || math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
-   return errors.New("kroko.json: endpoint timing must be within (0, 120] seconds")
-  }
- }
- _,err:=krokoModelForID(cfg.Model)
- return err
+	cfg := shared.DefaultConfig()
+	cfg.Model = defaultKrokoModel
+	return cfg
 }
 
 func loadKrokoConfig() (KrokoConfig, error) {
- cfg := defaultKrokoConfig()
- if err := config.ReadJSON("kroko.json", &cfg); err != nil { return cfg, err }
- if err:=cfg.validate();err!=nil{return cfg,err}
- model,_:=krokoModelForID(cfg.Model)
- cfg.Model=model.ID
- return cfg,nil
+	cfg := defaultKrokoConfig()
+	if err := config.ReadJSON("kroko.json", &cfg); err != nil {
+		return cfg, err
+	}
+	if err := cfg.Validate(); err != nil {
+		return cfg, err
+	}
+	model, err := shared.ModelForID(cfg.Model)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.Model = model.ID
+	return cfg, nil
 }
 
 // EnsureConfig initializes the portable model settings on first run.
 func EnsureConfig() error {
- return config.EnsureFile("kroko.json", defaultKrokoConfig())
+	return config.EnsureFile("kroko.json", defaultKrokoConfig())
 }
 
 func saveKrokoConfig(cfg KrokoConfig) error {
- if err:=cfg.validate();err!=nil{return err}
- return config.SaveJSON("kroko.json",cfg)
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+	return config.SaveJSON("kroko.json", cfg)
 }

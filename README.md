@@ -1,6 +1,6 @@
 # DIT.tafono Portable
 
-Portable Windows x64 dictation using the local Kroko pipeline from LS.DIT.
+Portable Windows x64 dictation using the shared [dit-asrlib](https://github.com/bilo1967/dit-asrlib) backend also used by LS.DIT.
 The interface is in English. Speech recognition and the default voice commands are Italian.
 
 ## Use
@@ -46,26 +46,13 @@ The portable download contains no model weights. On first activation the app sav
 
 ## Extra Kroko parameters
 
-Create `kroko-pro/parameters.json` to pass extra server options to any model. Use strings, numbers or booleans. An explicit `--hotwords-file` or `--config` selects manual hot words configuration and overrides the editor's list and slider. With the editor's hot words active, the app configures the decoding method, token format, generated input file, and global score. DIT.tafono manages `--port`, `--model`, `--key`, `--export-tokens` and `--hotwords-report-file`.
-
-A manual hot words file must use the token format expected by the active model; a plain list of names belongs in `config/hotwords-list.txt`. For example, for an already tokenized manual file:
-
-```json
-{
-  "--decoding-method": "modified_beam_search",
-  "--modeling-unit": "tokens",
-  "--hotwords-file": "config/manual-hotwords-tokens.txt",
-  "--hotwords-score": 3.0
-}
-```
-
-Relative paths start in the directory containing `DIT.tafono.exe`. Use forward slashes in JSON, including on Windows, or escape each backslash as in `"config\\hotwords.txt"`. Changes take effect when the server next loads a model. Restart DIT.tafono to reload the current model.
+Optional runtime settings now belong in `config/parameters.json`, as in LS.DIT. See the [shared library documentation](https://github.com/bilo1967/dit-asrlib/blob/main/docs/implementazione-kroko.md#parametri-del-runtime). Decoder and hotword options are managed by the library; old manual overrides in `kroko-pro/parameters.json` are no longer used. Changes take effect when the model is next opened.
 
 ## Go source layout
 
 - `cmd/dit-tafono/` contains the executable entry points.
 - `internal/desktop/` contains the Wails desktop application and Windows-specific input, dialog and overlay code.
-- `internal/kroko/` contains model management, the resident server and the recognition protocol.
+- `internal/kroko/` contains only the application-specific model selection and resident lifecycle; the catalog, downloads, vocabulary, hotwords and recognition protocol live in dit-asrlib.
 - `internal/config/` contains portable settings and voice commands.
 - `frontend/` contains the embedded interface.
 
@@ -79,8 +66,6 @@ Run the following from the repository root in PowerShell 7 on Windows x64 with G
 
 The [Windows workflow](https://github.com/bilo1967/DIT.tafono/actions/workflows/windows.yml) passes its run number to the same build script. The number appears in Settings and in the Windows version resource. The executable is written to `dist/DIT.tafono.exe`.
 
-The Windows app build downloads the [versioned Kroko hot words runtime](https://github.com/bilo1967/DIT.tafono/releases/tag/kroko-pro-1.12.9-hotwords-724f9d99a9f6) and verifies its pinned SHA-256. It also checks that the packaged server supports token export and confirmation of loaded hot words. To use another compatible prebuilt runtime, set both repository variables `KROKO_WINDOWS_RUNTIME_URL` and `KROKO_WINDOWS_RUNTIME_SHA256` to its archive URL and digest. The Go build does not compile Kroko.
+The Windows app build downloads the [versioned Kroko hot words runtime](https://github.com/bilo1967/dit-asrlib/releases/tag/kroko-pro-1.12.9-hotwords-724f9d99a9f6) and verifies its pinned SHA-256. It also checks that the packaged server supports token export and confirmation of loaded hot words. To use another compatible prebuilt runtime, set both repository variables `KROKO_WINDOWS_RUNTIME_URL` and `KROKO_WINDOWS_RUNTIME_SHA256` to its archive URL and digest. The Go build does not compile Kroko.
 
-The separate [Kroko runtime workflow](https://github.com/bilo1967/DIT.tafono/actions/workflows/kroko-runtime.yml) builds the WebSocket server and its DLLs. It saves the Windows toolchain, CMake configuration and dependencies, and Ninja build objects in separate caches. It verifies the archive on Windows and provides the tarball and SHA-256 as an artifact. Its optional **publish** input saves the verified archive as a versioned prerelease.
-
-The [runtime publication workflow](https://github.com/bilo1967/DIT.tafono/actions/workflows/publish-kroko-runtime.yml) preserves the existing verified archive from run `46971461012` without rebuilding it. The source commit is `724f9d99a9f6c7692371a4aa7de5b1d57f953598` and the archive SHA-256 is `7d559f58cc9073d791cd4850aa608411c30acdafc26c5b23c968b355306ab6fd`.
+Native Kroko compilation, patches and runtime publication are maintained centrally in [dit-asrlib](https://github.com/bilo1967/dit-asrlib). The previous DIT.tafono runtime release remains available for older builds.
