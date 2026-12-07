@@ -1,0 +1,34 @@
+name: Input revision test
+
+on:
+  push:
+    branches:
+      - experimental/input-revision-test
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inputtest:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Test revision algorithm and input batches
+        run: go test -tags inputtest -v ./internal/desktop
+      - name: Build console-only Windows x64 executable
+        env:
+          CGO_ENABLED: '0'
+          GOARCH: amd64
+        run: go build -tags inputtest -trimpath -o DIT.tafono-inputtest.exe ./cmd/dit-tafono
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DIT.tafono-input-revision-test
+          path: |
+            DIT.tafono-inputtest.exe
+            docs/input-revision-test.md
+          if-no-files-found: error
