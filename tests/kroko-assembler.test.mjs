@@ -97,3 +97,21 @@ test('Kroko renders adjacent parentheses and curly quotes without inner spaces',
  a.push('Una parentesi aperta parola');
  assert.equal(a.push(' parentesi chiusa e virgolette apri salve virgolette chiudi'),'Una (parola) e “salve”');
 });
+
+test("interim snapshots use the same formatter and never accumulate earlier hypotheses",()=>{
+  const a=create();
+  assert.equal(a.preview("oggi par"),"Oggi par");
+  assert.equal(a.preview("oggi parliamo"),"Oggi parliamo");
+  assert.equal(a.text,"");
+  assert.equal(a.push("oggi parleremo di informatica"),"Oggi parleremo di informatica");
+  assert.equal(a.preview(" punto fermo"),"Oggi parleremo di informatica. ");
+  assert.equal(a.preview(". è già tardi"),"Oggi parleremo di informatica. È già tardi");
+  assert.equal(a.push(". è già tardi."),"Oggi parleremo di informatica. È già tardi.");
+});
+test("interim uses original token whitespace to repair the preceding final",()=>{
+  const a=create();
+  a.push("il via");
+  assert.equal(a.preview("le d'ingresso"),"Il viale d'ingresso");
+  assert.equal(a.text,"Il via");
+  assert.equal(a.push("le d'ingresso"),"Il viale d'ingresso");
+});

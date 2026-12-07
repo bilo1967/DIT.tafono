@@ -54,10 +54,14 @@ let renderedModels = "";
 let hasProKey = false;
 let dictation;
 let destination;
+let revisionTransport;
+let createRevisionTransport;
+let sessionFinished = Promise.resolve();
+let completeSession;
+let insertionError = "";
 let inserting = false;
 let capturePhase = "";
-let captureFinal = "";
-let capturePartial = "";
+let captureText = "";
 let captureLanguage = "";
 let captureLevels = [0, 0, 0, 0, 0];
 let queuedOverlay;
@@ -187,10 +191,10 @@ function publishCaptureOverlay() {
   if (!runtime || externalPanel || (!capturePhase && !overlayVisible)) return;
   overlayVisible = Boolean(capturePhase);
   const footer = capturePhase === "transcribing" ? "Finishing dictation" :
-    modelStatus || (held ? "Release Ctrl+Win to paste" : "Click mic or press Ctrl+Win to finish");
+    modelStatus || (held ? "Release Ctrl+Win to finish" : "Click mic or press Ctrl+Win to finish");
   queuedOverlay = {
     phase: capturePhase, compact: layout === "compact", language: captureLanguage,
-    text: captureFinal + capturePartial, footer, palette: root.dataset.palette, levels: [...captureLevels]
+    text: captureText, footer: insertionError || footer, palette: root.dataset.palette, levels: [...captureLevels]
   };
   if (!overlaySending) void sendCaptureOverlay();
 }
@@ -214,19 +218,18 @@ function endCaptureOverlay() {
   publishCaptureOverlay();
 }
 
-function showDictationText(partial = "") {
-  const space = lastText && partial && !/^[\s\p{P}]/u.test(partial) && !/\s$/u.test(lastText) ? " " : "";
-  showText(lastText || (partial ? "" : "Ready to dictate."), space + partial, Boolean(partial));
-  const continuation = captureFinal && partial && !/^[\s\p{P}]/u.test(partial) && !/\s$/u.test(captureFinal) ? " " : "";
-  capturePartial = continuation + partial;
+// The same already-formatted snapshot feeds the overlay, expanded view and
+// native writer. No separate partial concatenation or retention is applied.
+function showDictationText(text = "", provisional = false) {
+  captureText = text;
+  lastText = text.split(/\n{2,}/).at(-1);
+  showText(lastText || (provisional ? "" : "Ready to dictate."), "", provisional);
   publishCaptureOverlay();
+  revisionTransport?.update(text);
 }
 
 function receiveDictation(text) {
-  captureFinal = text;
   const paragraphs = text.split(/\n{2,}/);
-  lastText = paragraphs.at(-1);
-  showDictationText();
   let changed = false;
   paragraphs.forEach((paragraph, index) => {
     const value = paragraph.trim();
@@ -287,7 +290,8 @@ async function changeLayout(next) {
   try {
     if (runtime) await runtime.Call.ByName(services.window + "SetCompact", next === "compact");
     publishCaptureOverlay();
-    (next === "compact" ? $("#compact [data-layout]") : $("#full [data-layout]")).focus({preventScroll: true});
+    if (!native || next === "full")
+      (next === "compact" ? $("#compact [data-layout]") : $("#full [data-layout]")).focus({preventScroll: true});
   } catch {
     layout = previous;
     displayLayout();
@@ -493,7 +497,7 @@ function syncMic() {
   const next = held || latched;
   if (next === active) return;
   if (native) {
-    if (next && (!dictation || dictation.busy || inserting)) {
+    if (next && (!dictation || dictation.busy || inserting || panelTrigger)) {
       held = latched = false;
       showNotice(dictation ? "Please wait for the current dictation to finish." : "Kroko is unavailable.");
       return;
@@ -501,9 +505,23 @@ function syncMic() {
     active = next;
     updateMicControls();
     if (active) {
-      destination = runtime.Call.ByName(services.window + "CaptureDestination", held && !latched).catch(() => null);
+      sessionFinished = new Promise(resolve => { completeSession = resolve; });
+      insertionError = "";
+      destination = runtime.Call.ByName(services.window + "CaptureDestination", held && !latched)
+        .then(id => ({id}), error => ({error}));
+      const target = destination;
+      revisionTransport = createRevisionTransport(async (text, final) => {
+        const {id, error} = await target;
+        if (error || id === null || id === undefined) throw error || Error("No saved destination.");
+        return await runtime.Call.ByName(services.window + "ReviseDictation", id, text, final);
+      }, error => {
+        console.error("Dictation revision:", error);
+        insertionError = "Insertion stopped — text available in Clipboard";
+        showNotice(insertionError);
+        publishCaptureOverlay();
+      });
       capturePhase = "listening";
-      captureFinal = capturePartial = "";
+      captureText = "";
       captureLevels = [0, 0, 0, 0, 0];
       captureLanguage = modelName(modelCatalog.find(entry => entry.id === (modelState.active || modelState.selected)));
       runEntries = [];
@@ -790,7 +808,7 @@ function preparePanel(dialog) {
 function resetPanelTrigger(restoreFocus = true) {
   if (!panelTrigger) return;
   panelTrigger.setAttribute("aria-expanded", "false");
-  if (restoreFocus) panelTrigger.focus();
+  if (restoreFocus && (!native || layout !== "compact")) panelTrigger.focus();
   panelTrigger = null;
 }
 
@@ -813,6 +831,11 @@ async function showPanel(trigger) {
   const name = trigger.dataset.panel;
   if (native) {
     try {
+      if (active || dictation?.busy || inserting) {
+        held = latched = false;
+        syncMic();
+        await sessionFinished;
+      }
       const state = JSON.stringify({palette: root.dataset.palette, demo, device, commands, history, historyVersion});
       await runtime.Call.ByName(services.window + "OpenPanel", name, state);
     } catch (error) {
@@ -829,6 +852,7 @@ async function showPanel(trigger) {
 }
 
 function setHeld(value) {
+  if (native && value && panelTrigger) return;
   if (!value) latched = false;
   held = value;
   syncMic();
@@ -1025,7 +1049,9 @@ if (externalPanel) {
   if (native) {
     try {
       runtime = await import("/wails/runtime.js");
-      const {createDictation} = await import("./dictation.js");
+      const dictationModule = await import("./dictation.js");
+      const {createDictation} = dictationModule;
+      createRevisionTransport = dictationModule.createRevisionTransport;
       dictation = createDictation({
         openStream: () => runtime.Stream("kroko-audio"),
         getCommands: () => commands.map(([t, r]) => ({t, r})),
@@ -1035,33 +1061,38 @@ if (externalPanel) {
           publishCaptureOverlay();
         },
         onFinal: receiveDictation,
-        onPartial: showDictationText,
+        onSnapshot: showDictationText,
         onLevel: pulse,
         onEnd: async (error, text) => {
+          inserting = true;
           held = latched = active = false;
           updateMicControls();
           const target = destination;
-          destination = null;
-          if (error) {
-            endCaptureOverlay();
-            displayStatus(error);
-            showNotice(error);
-            return;
-          }
-          if (!text) {
-            endCaptureOverlay();
-            return;
-          }
-          inserting = true;
+          const transport = revisionTransport;
+          const complete = completeSession;
+          destination = revisionTransport = completeSession = null;
           try {
-            const id = await target;
-            if (id === null || id === undefined) throw Error("No saved destination.");
-            await runtime.Call.ByName(services.window + "InsertDictation", id, text);
-          } catch (error) {
-            showNotice("Could not insert text. You can copy it from Clipboard.");
+            // The final snapshot is a revision, never a second paste.
+            if (error) receiveDictation(text);
+            await transport?.finish(text, !error);
           } finally {
+            try {
+              const result = await target;
+              if (result?.id !== null && result?.id !== undefined)
+                await runtime.Call.ByName(services.window + "ReleaseDestination", result.id);
+            } catch (releaseError) {
+              console.error("Release destination:", releaseError);
+            }
             inserting = false;
             endCaptureOverlay();
+            complete?.();
+          }
+          if (error) {
+            displayStatus(error);
+            showNotice(error);
+          } else if (insertionError) {
+            displayStatus("Insertion stopped");
+            showNotice(insertionError);
           }
         }
       });

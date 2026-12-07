@@ -18,7 +18,7 @@ function downloadStatus(packet) {
 
 // Audio capture and decoding start together so the beginning of a dictation can
 // be buffered while the model loads. The decoder owns the authoritative finals.
-export function createDictation({openStream, getCommands, onStatus, onReady = () => {}, onFinal, onPartial, onLevel, onEnd}) {
+export function createDictation({openStream, getCommands, onStatus, onReady = () => {}, onFinal, onSnapshot, onLevel, onEnd}) {
   let session;
 
   function closeAudio(current) {
@@ -39,8 +39,11 @@ export function createDictation({openStream, getCommands, onStatus, onReady = ()
     closeAudio(current);
     current.stream?.close();
     onLevel(0, 0);
-    onPartial("");
-    onEnd(error, current.assembler.text);
+    // Preserve the last visible hypothesis if the decoder fails.
+    // On a normal stop, the authoritative result is the final snapshot.
+    const text = error ? current.snapshot : current.assembler.text;
+    onSnapshot(text, false);
+    onEnd(error, text);
   }
 
   function drain(current) {
@@ -128,7 +131,8 @@ export function createDictation({openStream, getCommands, onStatus, onReady = ()
 
   function start(device) {
     if (session) return false;
-    const current = session = {assembler: createKrokoAssembler(getCommands), frames: [], started: performance.now()};
+    const commands = getCommands();
+    const current = session = {assembler: createKrokoAssembler(() => commands), snapshot: "", frames: [], started: performance.now()};
     onStatus("Loading Kroko…");
     try {
       const stream = current.stream = openStream();
@@ -150,11 +154,13 @@ export function createDictation({openStream, getCommands, onStatus, onReady = ()
             drain(current);
             break;
           case "interim":
-            onPartial(packet.text);
+            current.snapshot = current.assembler.preview(packet.tokenText ?? packet.text);
+            onSnapshot(current.snapshot, true);
             break;
           case "final":
-            onFinal(current.assembler.push(packet.tokenText || packet.text));
-            onPartial("");
+            current.snapshot = current.assembler.push(packet.tokenText ?? packet.text);
+            onFinal(current.snapshot);
+            onSnapshot(current.snapshot, false);
             break;
           case "done":
             finish(current);
@@ -186,4 +192,64 @@ export function createDictation({openStream, getCommands, onStatus, onReady = ()
   }
 
   return {start, stop, get busy() { return Boolean(session); }};
+}
+
+// Forward cumulative snapshots to the native revision writer. Keep at most
+// one call in flight, coalescing any obsolete intermediate hypotheses.
+export function createRevisionTransport(write, onError = () => {}) {
+  let latest = "", version = 0, acknowledged = 0;
+  let running = false, closed = false, finishing = false, cancelled = false;
+  let pending = Promise.resolve(), failure = null;
+
+  async function pump() {
+    try {
+      while (!cancelled && !failure && acknowledged < version) {
+        const serial = version, text = latest, final = finishing;
+        const accepted = await write(text, final);
+        if (accepted === false) {
+          if (final) throw Error("The final text could not be inserted.");
+          if (serial === version) break;
+        } else {
+          acknowledged = serial;
+        }
+      }
+    } catch (error) {
+      failure = error;
+      onError(error);
+    } finally {
+      running = false;
+    }
+  }
+
+  function kick() {
+    if (running || failure || cancelled || acknowledged === version) return;
+    running = true;
+    pending = Promise.resolve().then(pump);
+  }
+
+  function update(text) {
+    if (closed || failure) return;
+    if (text === latest && acknowledged === version) return;
+    latest = text;
+    version++;
+    kick();
+  }
+
+  async function finish(text, flush = true) {
+    if (!closed) {
+      closed = true;
+      if (flush && (version || text)) {
+        latest = text;
+        finishing = true;
+        version++;
+        kick();
+      } else {
+        cancelled = true;
+      }
+    }
+    await pending;
+    return failure;
+  }
+
+  return {update, finish};
 }

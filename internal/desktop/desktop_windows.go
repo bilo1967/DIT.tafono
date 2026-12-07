@@ -42,21 +42,27 @@ type WindowService struct {
 	window     *application.WebviewWindow
 	hotkeyOnce sync.Once
 	lastShape  atomic.Uint64
+	compactSubclass uintptr // owned by the UI thread
 	compact    atomic.Bool
 	overlay overlayWindow
+	panelOpen atomic.Bool
 	panelMu    sync.Mutex
 	panel      *application.WebviewWindow
 	panelState string
 	panelViews map[string]*application.WebviewWindow
 	panelRevision uint64
 
+	insertionMu sync.Mutex
 	focusMu sync.Mutex
 	previousWindow uintptr
 	previousTarget focusTarget
 	pushTarget focusTarget
+	pushEpoch uint64
 	destination focusTarget
 	restoreDestination bool
 	destinationID uint64
+	insertion revisionWriter // protected by insertionMu
+	destinationEpoch uint64
 }
 
 func Run() error {
@@ -113,14 +119,18 @@ func Run() error {
 func (s *WindowService) BuildNumber() string { return buildNumber }
 
 // SetCompact preserves window position where possible and fits the new size on screen.
-func (s *WindowService) SetCompact(compact bool) {
-	s.compact.Store(compact)
+func (s *WindowService) SetCompact(compact bool) error {
+	previous := s.compact.Swap(compact)
+	if err := s.configureCompactWindow(compact); err != nil {
+		s.compact.Store(previous)
+		_ = s.configureCompactWindow(previous)
+		return err
+	}
 	width, height := fullWidth, fullHeight
 	if compact {
 		width, height = compactWidth, compactHeight
 	}
 	s.window.SetSize(width, height)
-	s.window.SetAlwaysOnTop(compact)
 	if screen, err := s.window.GetScreen(); err == nil && screen != nil {
 		work := screen.WorkArea
 		x, y := s.window.Position()
@@ -132,6 +142,15 @@ func (s *WindowService) SetCompact(compact bool) {
 	}
 	s.shapeWindow()
 	s.hotkeyOnce.Do(s.startHotkey)
+	if compact {
+		// Collapsing an active expanded window should return to the last
+		// external application instead of leaving keyboard focus on the bar.
+		s.restorePreviousForeground(uintptr(s.window.NativeWindow()))
+	} else {
+		// Expanding is an explicit request to interact with the full window.
+		s.window.Focus()
+	}
+	return nil
 }
 
 // shapeWindow clips the transparent corners so they pass mouse input through.
@@ -179,15 +198,13 @@ func (s *WindowService) startHotkey() {
 				return
 			}
 			if event.started {
-				s.panelMu.Lock()
-				panelOpen := s.panel != nil
-				s.panelMu.Unlock()
-				if panelOpen {
+				if s.panelOpen.Load() {
 					return
 				}
 				target := currentFocus()
 				s.focusMu.Lock()
 				s.pushTarget = target
+				s.pushEpoch = revisionEpoch.Load()
 				s.focusMu.Unlock()
 			}
 			// Publish only the latest state if the frontend is slow.

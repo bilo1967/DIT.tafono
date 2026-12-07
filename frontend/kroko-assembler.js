@@ -54,11 +54,17 @@ function reviewKrokoText(text) {
 export function createKrokoAssembler(getCommands=()=>[]) {
   let rawText="";
   let rendered="";
+  const render = raw => reviewKrokoText(krokoReplaceCommands(raw,getCommands()));
   return {
+    preview(raw) {
+      // Interims replace the current uncommitted segment, not the
+      // preceding interim. Preserve the recognizer's token whitespace.
+      return render(rawText+String(raw??""));
+    },
     push(raw) {
       // Token spacing is significant: never trim or insert separators here.
       rawText+=String(raw??"");
-      rendered=reviewKrokoText(krokoReplaceCommands(rawText,getCommands()));
+      rendered=render(rawText);
       return rendered;
     },
     flush(){return rendered;},

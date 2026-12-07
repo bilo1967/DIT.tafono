@@ -1,3 +1,8 @@
+Live revision experiment (Build 37 baseline; independent of Builds 38–41 insertion code).
+User validated the standalone console revision test in Notepad++ and Word, with F8 and Ctrl+Win, including insertion and selected-text replacement across repeated runs.
+This branch reuses the exact planRevision and sendRevision routines and feeds the same processed cumulative partial/final snapshot to the display and a single native revision transport. No retention or second paste. Modifier changes can defer writes; focus and physical editing input are guarded. The compact non-activation and panel stacking improvements are retained; opening an editor finishes the current dictation first.
+Real Wails/ASR integration still needs desktop testing; SendInput acknowledges events, not document contents. Word autoformat and caret changes not visible to hooks may still affect revisions.
+
 DIT.tafono Portable — ASR library migration
 7 dicembre 2026
 
