@@ -194,10 +194,12 @@ export function createDictation({openStream, getCommands, onStatus, onReady = ()
 // inserted, and an unexpected revision or failed insertion stops further
 // writes. The full transcript remains available in the application's history.
 export function createInsertionQueue(write, onError = () => {}) {
-  let requested = "";
+  let wanted = "";
   let written = "";
+  let inFlight = "";
   let pending = Promise.resolve();
   let failure = null;
+  let deferred = false;
 
   function fail(error) {
     if (failure) return;
@@ -205,27 +207,42 @@ export function createInsertionQueue(write, onError = () => {}) {
     onError(failure);
   }
 
-  function update(full, prefix) {
+  function schedule(full, prefix, final) {
     if (failure) return;
-    if (!full.startsWith(requested) || !full.startsWith(prefix)) {
+    // Unsent text may be revised, particularly after a deferred modifier
+    // check. Only the committed and in-flight prefixes are protected.
+    if (!full.startsWith(written) || !full.startsWith(inFlight) || !full.startsWith(prefix)) {
       fail(new Error("The recognizer revised text already sent to the destination."));
       return;
     }
-    if (prefix.length <= requested.length) return;
-    requested = prefix;
+    const protectedPrefix = inFlight.length > written.length ? inFlight : written;
+    wanted = prefix.length > protectedPrefix.length ? prefix : protectedPrefix;
     pending = pending.then(async () => {
-      if (failure || requested === written) return;
-      const next = requested;
-      await write(next.slice(written.length));
-      written = next;
+      if (failure || wanted === written) return;
+      const next = wanted;
+      inFlight = next;
+      try {
+        const accepted = await write(next.slice(written.length), final);
+        if (accepted === false) {
+          if (final) throw new Error("The final text could not be inserted.");
+          deferred = true;
+        } else {
+          deferred = false;
+          written = next;
+        }
+      } finally {
+        inFlight = "";
+      }
     }).catch(fail);
   }
 
+  function update(full, prefix) { schedule(full, prefix, false); }
+
   async function finish(full, flush = true) {
-    if (flush) update(full, full);
+    if (flush) schedule(full, full, true);
     await pending;
     return failure;
   }
 
-  return {update, finish, get written() { return written; }};
+  return {update, finish, get written() { return written; }, get deferred() { return deferred; }};
 }

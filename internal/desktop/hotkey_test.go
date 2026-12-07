@@ -83,3 +83,23 @@ func TestHotkey(t *testing.T) {
 		})
 	}
 }
+
+func TestPhysicalCtrlDuringCapturedChord(t *testing.T) {
+	var h hotkey
+	h.update(keyLeftCtrl, true, true)
+	if h.heldCtrl() != 0 || !h.physicalCtrl(keyLeftCtrl) { t.Fatal("ordinary Ctrl") }
+	h.update(keyRightWin, true, true)
+	if h.heldCtrl() != 1 { t.Fatal("captured left Ctrl") }
+	h.update(keyRightCtrl, true, true)
+	if h.heldCtrl() != 3 { t.Fatal("both Ctrl keys") }
+	h.update(keyLeftCtrl, false, true)
+	if h.heldCtrl() != 2 || h.physicalCtrl(keyLeftCtrl) { t.Fatal("left Ctrl released") }
+	h.update(keyRightWin, false, true)
+	if h.heldCtrl() != 0 || !h.physicalCtrl(keyRightCtrl) { t.Fatal("Win released before Ctrl") }
+	h.update(keyRightCtrl, false, true)
+	if h.physicalCtrl(keyRightCtrl) { t.Fatal("stale restore must be rejected") }
+	h.update(keyLeftCtrl, true, true)
+	h.update(keyLeftWin, true, true)
+	h.update(0x41, true, true)
+	if h.heldCtrl() != 0 { t.Fatal("a third key must disable progressive chord injection") }
+}

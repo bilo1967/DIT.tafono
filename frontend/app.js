@@ -55,7 +55,7 @@ let hasProKey = false;
 let dictation;
 let destination;
 let insertionQueue;
-let progressiveInsertion = false;
+let pushToTalkInsertion = false;
 let createInsertionQueue;
 let inserting = false;
 let capturePhase = "";
@@ -190,7 +190,7 @@ function publishCaptureOverlay() {
   if (!runtime || externalPanel || (!capturePhase && !overlayVisible)) return;
   overlayVisible = Boolean(capturePhase);
   const footer = capturePhase === "transcribing" ? "Finishing dictation" :
-    modelStatus || (held && !progressiveInsertion ? "Release Ctrl+Win to paste" : "Click mic or release Ctrl+Win to finish");
+    modelStatus || (held ? (insertionQueue?.deferred ? "Text buffered · release Ctrl+Win to finish" : "Release Ctrl+Win to finish") : "Click mic to finish");
   queuedOverlay = {
     phase: capturePhase, compact: layout === "compact", language: captureLanguage,
     text: captureFinal + capturePartial, footer, palette: root.dataset.palette, levels: [...captureLevels]
@@ -508,11 +508,13 @@ function syncMic() {
       const pushToTalk = held && !latched;
       destination = runtime.Call.ByName(services.window + "CaptureDestination", pushToTalk).catch(() => null);
       const target = destination;
-      progressiveInsertion = !pushToTalk;
-      insertionQueue = createInsertionQueue(async text => {
+      pushToTalkInsertion = pushToTalk;
+      insertionQueue = createInsertionQueue(async (text, final) => {
         const id = await target;
         if (id === null || id === undefined) throw Error("No saved destination.");
+        if (!final) return await runtime.Call.ByName(services.window + "TryAppendDictation", id, text);
         await runtime.Call.ByName(services.window + "AppendDictation", id, text);
+        return true;
       }, () => showNotice("Could not continue inserting text. The transcript is available in Clipboard."));
       capturePhase = "listening";
       captureFinal = capturePartial = "";
@@ -1050,7 +1052,7 @@ if (externalPanel) {
         },
         onFinal: (text, stable) => {
           receiveDictation(text);
-          if (progressiveInsertion && !held) insertionQueue?.update(text, stable);
+          if (!held || pushToTalkInsertion) insertionQueue?.update(text, stable);
         },
         onPartial: showDictationText,
         onLevel: pulse,
@@ -1060,7 +1062,7 @@ if (externalPanel) {
           const target = destination;
           const queue = insertionQueue;
           destination = insertionQueue = null;
-          progressiveInsertion = false;
+          pushToTalkInsertion = false;
           inserting = true;
           try {
             // Normal stop flushes the editable tail. On an ASR failure do not

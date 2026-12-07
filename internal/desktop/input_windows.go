@@ -5,6 +5,7 @@ import (
 	"strings"
 	"runtime"
 	"syscall"
+	"sync/atomic"
 	"time"
 	"unicode/utf16"
 	"unsafe"
@@ -22,9 +23,13 @@ const (
 
 	inputKeyboard   = 1
 	keyReturn       = 0x0d
+	keyEventExtended = 0x0001
 	keyEventKeyUp   = 0x0002
 	keyEventUnicode = 0x0004
+	ctrlRestoreTag = 0x5441464f // marked synthetic Ctrl-down events (TAFO)
 )
+
+var capturedCtrlMask atomic.Uint32
 
 var (
 	user32                   = syscall.NewLazyDLL("user32.dll")
@@ -130,7 +135,15 @@ func runHotkey(onEvent func(hotkeyEvent), onForeground func(uintptr)) error {
 	}
 
 	var chord hotkey
+	capturedCtrlMask.Store(0)
+	defer capturedCtrlMask.Store(0)
 	callback := syscall.NewCallback(func(code int32, kind uintptr, key *keyboardEvent) uintptr {
+		if code == 0 && key.flags&llInjected != 0 && key.extraInfo == ctrlRestoreTag &&
+			(kind == wmKeyDown || kind == wmSysKeyDown) && !chord.physicalCtrl(key.key) {
+			// A physical key-up may have reached the hook just before the
+			// input batch. Never restore a Ctrl key the user has let go.
+			return 1
+		}
 		if code == 0 && key.flags&llInjected == 0 {
 			switch kind {
 			case wmKeyDown, wmSysKeyDown, wmKeyUp, wmSysKeyUp:
@@ -140,6 +153,7 @@ func runHotkey(onEvent func(hotkeyEvent), onForeground func(uintptr)) error {
 					allowStart = !keyPressed(keyAlt) && !keyPressed(keyShift)
 				}
 				event := chord.update(key.key, down, allowStart)
+				capturedCtrlMask.Store(uint32(chord.heldCtrl()))
 				if event.started || event.released || event.finished {
 					onEvent(event)
 				}
@@ -204,52 +218,109 @@ func keyPressed(key uintptr) bool {
 	return state&0x8000 != 0
 }
 
-func insertAtFocus(target focusTarget, text string) error {
-	if text == "" { return nil }
-	if target.window == 0 {
-		return fmt.Errorf("no text destination had focus when dictation started")
+// pressedCtrlMask reads the delivered keyboard state, not the physical chord
+// tracked by the hook. The two must agree before temporarily neutralizing Ctrl.
+func pressedCtrlMask() uint8 {
+	var mask uint8
+	if keyPressed(keyLeftCtrl) { mask |= 1 }
+	if keyPressed(keyRightCtrl) { mask |= 2 }
+	return mask
+}
+
+func otherModifierPressed() bool {
+	return keyPressed(keyLeftWin) || keyPressed(keyRightWin) ||
+		keyPressed(keyAlt) || keyPressed(keyShift)
+}
+
+// ctrlInputs creates key-up events before the text, and marked restores after
+// it. Right Ctrl uses an extended key; Win is never synthesized.
+func ctrlInputs(mask uint8, down bool) []input {
+	var inputs []input
+	for bit := uint32(0); bit < 2; bit++ {
+		if mask&(1<<bit) == 0 { continue }
+		var event input
+		event.kind = inputKeyboard
+		k := (*keyboardInput)(unsafe.Pointer(&event.data))
+		k.virtualKey = uint16(keyLeftCtrl + bit)
+		if bit == 1 { k.flags = keyEventExtended }
+		if down { k.extraInfo = ctrlRestoreTag } else { k.flags |= keyEventKeyUp }
+		inputs = append(inputs, event)
 	}
-	// The hook sees key-up before Windows updates the asynchronous key state.
+	return inputs
+}
+
+// dictationInputs keeps the modifier release, Unicode text and restore in a
+// single SendInput batch, whose events Windows dispatches in order.
+func dictationInputs(text string, ctrl uint8) []input {
+	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+	units := utf16.Encode([]rune(text))
+	inputs := ctrlInputs(ctrl, false)
+	for _, unit := range units {
+		for _, flags := range [2]uint32{keyEventUnicode, keyEventUnicode | keyEventKeyUp} {
+			var event input
+			event.kind = inputKeyboard
+			k := (*keyboardInput)(unsafe.Pointer(&event.data))
+			if unit == '\n' {
+				*k = keyboardInput{virtualKey: keyReturn, flags: flags & keyEventKeyUp}
+			} else {
+				*k = keyboardInput{scanCode: unit, flags: flags}
+			}
+			inputs = append(inputs, event)
+		}
+	}
+	return append(inputs, ctrlInputs(ctrl, true)...)
+}
+
+// tryInsertAtFocus returns false without an error if modifiers temporarily
+// prevent safe insertion. The caller can buffer that suffix until a later
+// final or until the shortcut is released.
+func tryInsertAtFocus(target focusTarget, text string, allowChord bool) (bool, error) {
+	if text == "" { return true, nil }
+	if target.window == 0 {
+		return false, fmt.Errorf("no text destination had focus when dictation started")
+	}
+	if currentFocus() != target {
+		return false, fmt.Errorf("the original destination no longer has focus")
+	}
+	ctrl := pressedCtrlMask()
+	if otherModifierPressed() || (ctrl != 0 && (!allowChord || capturedCtrlMask.Load() != uint32(ctrl))) {
+		return false, nil
+	}
+	inputs := dictationInputs(text, ctrl)
+	if currentFocus() != target {
+		return false, fmt.Errorf("the original destination no longer has focus")
+	}
+	// Recheck after constructing a potentially large Unicode input batch.
+	if otherModifierPressed() || pressedCtrlMask() != ctrl ||
+		(ctrl != 0 && capturedCtrlMask.Load() != uint32(ctrl)) {
+		return false, nil
+	}
+	sent, _, err := sendInput.Call(uintptr(len(inputs)), uintptr(unsafe.Pointer(&inputs[0])), unsafe.Sizeof(inputs[0]))
+	if int(sent) != len(inputs) {
+		// If Windows accepted only part of the batch, attempt to restore
+		// physically held modifiers. The hook rejects stale restore events.
+		if sent != 0 && ctrl != 0 {
+			restore := ctrlInputs(ctrl, true)
+			sendInput.Call(uintptr(len(restore)), uintptr(unsafe.Pointer(&restore[0])), unsafe.Sizeof(restore[0]))
+		}
+		if err == syscall.Errno(0) {
+			return false, fmt.Errorf("SendInput accepted %d of %d events", sent, len(inputs))
+		}
+		return false, fmt.Errorf("SendInput accepted %d of %d events: %w", sent, len(inputs), err)
+	}
+	return true, nil
+}
+
+// insertAtFocus is the conservative final flush. It never synthesizes
+// modifiers and tolerates the short lag between the hook and async key state.
+func insertAtFocus(target focusTarget, text string) error {
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		if currentFocus() != target {
-			return fmt.Errorf("the original destination no longer has focus")
-		}
-		if !keyPressed(keyLeftCtrl) && !keyPressed(keyRightCtrl) &&
-			!keyPressed(keyLeftWin) && !keyPressed(keyRightWin) &&
-			!keyPressed(keyAlt) && !keyPressed(keyShift) {
-			break
-		}
+		inserted, err := tryInsertAtFocus(target, text, false)
+		if inserted || err != nil { return err }
 		if time.Now().After(deadline) {
 			return fmt.Errorf("modifier keys are still pressed")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-
-	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
-	units := utf16.Encode([]rune(text))
-	inputs := make([]input, 2*len(units))
-	for i, unit := range units {
-		for j, flags := range [2]uint32{keyEventUnicode, keyEventUnicode | keyEventKeyUp} {
-			event := &inputs[2*i+j]
-			event.kind = inputKeyboard
-			keyboard := (*keyboardInput)(unsafe.Pointer(&event.data))
-			if unit == '\n' {
-				*keyboard = keyboardInput{virtualKey: keyReturn, flags: flags & keyEventKeyUp}
-			} else {
-				*keyboard = keyboardInput{scanCode: unit, flags: flags}
-			}
-		}
-	}
-	if currentFocus() != target {
-		return fmt.Errorf("the original destination no longer has focus")
-	}
-	sent, _, err := sendInput.Call(uintptr(len(inputs)), uintptr(unsafe.Pointer(&inputs[0])), unsafe.Sizeof(inputs[0]))
-	if int(sent) != len(inputs) {
-		if err == syscall.Errno(0) {
-			return fmt.Errorf("SendInput accepted %d of %d events", sent, len(inputs))
-		}
-		return fmt.Errorf("SendInput accepted %d of %d events: %w", sent, len(inputs), err)
-	}
-	return nil
 }

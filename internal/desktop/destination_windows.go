@@ -26,6 +26,8 @@ func (s *WindowService) rememberForeground(window uintptr) {
 
 // CaptureDestination records the target of this dictation before it is decoded.
 func (s *WindowService) CaptureDestination(pushToTalk bool) uint64 {
+	s.insertionMu.Lock()
+	defer s.insertionMu.Unlock()
 	s.focusMu.Lock()
 
 	target := s.pushTarget
@@ -57,24 +59,35 @@ func (s *WindowService) CaptureDestination(pushToTalk bool) uint64 {
 	return id
 }
 
-// AppendDictation keeps the captured control for successive final segments.
+// AppendDictation flushes remaining text after stopping the microphone.
 func (s *WindowService) AppendDictation(id uint64, text string) error {
+	_, err := s.appendDictation(id, text, false)
+	return err
+}
+
+// TryAppendDictation appends without waiting for modifiers. False means that
+// the caller should keep the suffix buffered, rather than losing it.
+func (s *WindowService) TryAppendDictation(id uint64, text string) (bool, error) {
+	return s.appendDictation(id, text, true)
+}
+
+func (s *WindowService) appendDictation(id uint64, text string, progressive bool) (bool, error) {
 	s.insertionMu.Lock()
 	defer s.insertionMu.Unlock()
 	s.focusMu.Lock()
 	if id != s.destinationID {
 		s.focusMu.Unlock()
-		return fmt.Errorf("a new dictation has started")
+		return false, fmt.Errorf("a new dictation has started")
 	}
 	target, restore := s.destination, s.restoreDestination
 	previous := s.previousWindow
 	s.focusMu.Unlock()
 
 	if text == "" {
-		return nil
+		return true, nil
 	}
 	if target.window == 0 {
-		return fmt.Errorf("no text destination had focus when dictation started")
+		return false, fmt.Errorf("no text destination had focus when dictation started")
 	}
 	if restore && currentFocus() != target {
 		// A mouse click can move focus to DIT.tafono. Only return focus if
@@ -85,19 +98,25 @@ func (s *WindowService) AppendDictation(id uint64, text string) error {
 		background := focusForWindow(target.window)
 		if foreground != uintptr(s.window.NativeWindow()) || previous != target.window || uint32(thread) != target.thread ||
 			process != target.process || (background.window != 0 && background != target) {
-			return fmt.Errorf("the original destination no longer has focus")
+			return false, fmt.Errorf("the original destination no longer has focus")
 		}
 		setForegroundWindow.Call(target.window)
 		deadline := time.Now().Add(300 * time.Millisecond)
 		for currentFocus() != target {
 			foreground, _, _ = getForegroundWindow.Call()
 			if (foreground != uintptr(s.window.NativeWindow()) && foreground != target.window) || time.Now().After(deadline) {
-				return fmt.Errorf("could not restore the original destination")
+				return false, fmt.Errorf("could not restore the original destination")
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
 	}
-	return insertAtFocus(target, text)
+	if progressive {
+		// Mouse sessions must not synthesize modifier keys. A captured
+		// push-to-talk session may neutralize its own physical Ctrl chord.
+		return tryInsertAtFocus(target, text, !restore)
+	}
+	err := insertAtFocus(target, text)
+	return err == nil, err
 }
 
 // ReleaseDestination closes only this dictation's destination lease.

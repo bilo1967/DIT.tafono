@@ -65,3 +65,18 @@ func (h *hotkey) update(key uint32, down, allowStart bool) hotkeyEvent {
 	}
 	return event
 }
+
+// heldCtrl reports the physical Ctrl keys belonging to a captured bare chord.
+// The Win key is swallowed by the low-level hook, not injected during dictation.
+func (h *hotkey) heldCtrl() uint8 {
+	if h.captured&h.win == 0 || h.cancelled {
+		return 0
+	}
+	return h.ctrl
+}
+
+// physicalCtrl is also used for marked synthetic restores. It remains valid
+// when Win was released first but the user is still physically holding Ctrl.
+func (h *hotkey) physicalCtrl(key uint32) bool {
+	return key >= keyLeftCtrl && key <= keyRightCtrl && h.ctrl&(1<<(key-keyLeftCtrl)) != 0
+}

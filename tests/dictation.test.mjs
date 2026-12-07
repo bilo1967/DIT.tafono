@@ -117,3 +117,22 @@ test("a failed destination stops queued writes; ASR failure does not flush", asy
   assert.equal(await stopped.finish("Not inserted", false), null);
   assert.equal(calls.length, 1);
 });
+
+test("modifier deferral retains unsent text and final flush retries it", async () => {
+  const calls = [];
+  const queue = createInsertionQueue(async (text, final) => {
+    calls.push({text, final});
+    return final;
+  });
+  queue.update("Una frase finale", "Una frase");
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(queue.written, "");
+  assert.equal(queue.deferred, true);
+  // A deferred prefix was never written and can be revised safely.
+  queue.update("Una storia nuova", "Una storia");
+  assert.equal(await queue.finish("Una storia nuova"), null);
+  assert.equal(queue.written, "Una storia nuova");
+  assert.equal(queue.deferred, false);
+  assert.deepEqual(calls.at(-1), {text: "Una storia nuova", final: true});
+});

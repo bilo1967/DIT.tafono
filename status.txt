@@ -1,3 +1,9 @@
+Push-to-talk experiment: progressive TryAppendDictation checks the physical
+captured Ctrl chord and delivered keyboard state, sends Ctrl-up / Unicode /
+marked Ctrl-down in one SendInput batch, and refuses stale Ctrl restores.
+Unsafe modifier states defer text rather than dropping it. Actual Win32 input
+and WebView2 activation must still be verified on a real Windows desktop.
+
 Incremental insertion: microphone-button sessions append the stable text prefix
 on final packets; the editable tail is flushed on stop. The native destination
 lease remains valid until the final flush. Ctrl+Win still inserts at release.
