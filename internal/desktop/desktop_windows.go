@@ -54,13 +54,11 @@ type WindowService struct {
 
 	insertionMu sync.Mutex
 	focusMu sync.Mutex
-	previousFocus atomic.Pointer[foregroundSnapshot]
-	pushFocus atomic.Pointer[shortcutSnapshot]
+	previousWindow atomic.Uintptr
+	focusWatch atomic.Pointer[destinationWatch]
 	destination focusTarget
-	restoreDestination bool
 	destinationID uint64
 	insertion revisionWriter // protected by insertionMu
-	destinationEpoch uint64
 }
 
 func Run() error {
@@ -140,11 +138,7 @@ func (s *WindowService) SetCompact(compact bool) error {
 	}
 	s.shapeWindow()
 	s.hotkeyOnce.Do(s.startHotkey)
-	if compact {
-		// Collapsing an active expanded window should return to the last
-		// external application instead of leaving keyboard focus on the bar.
-		s.restorePreviousForeground(uintptr(s.window.NativeWindow()))
-	} else {
+	if !compact {
 		// Expanding is an explicit request to interact with the full window.
 		s.window.Focus()
 	}
@@ -182,36 +176,36 @@ func (s *WindowService) shapeWindow() {
 	}
 }
 
+// shortcutSignal records the foreground window at key release, before the
+// ASR stream finishes. The low-level hook never waits for a Wails event.
+type shortcutSignal struct {
+	Pressed bool `json:"pressed"`
+	Window uint64 `json:"window"`
+}
+
 func (s *WindowService) startHotkey() {
-	changes := make(chan bool, 1)
+	changes := make(chan shortcutSignal, 32)
 	go func() {
-		for pressed := range changes {
-			s.app.Event.Emit("taf:hotkey", pressed)
+		for signal := range changes {
+			s.app.Event.Emit("taf:hotkey", signal)
 		}
 	}()
 	go func() {
 		defer close(changes)
 		err := runHotkey(func(event hotkeyEvent) {
-			if !event.started && !event.released {
-				return
+			if !event.started && !event.released {return}
+			if event.started && s.panelOpen.Load() {return}
+			signal := shortcutSignal{Pressed:event.started}
+			if event.released {
+				window,_,_ := getForegroundWindow.Call()
+				signal.Window=uint64(window)
 			}
-			if event.started {
-				if s.panelOpen.Load() {
-					return
-				}
-				target := currentFocus()
-				s.pushFocus.Store(&shortcutSnapshot{target:target,epoch:revisionEpoch.Load()})
-			}
-			// Publish only the latest state if the frontend is slow.
 			select {
-			case <-changes:
-			default:
+			case changes <- signal:
+			default: // Never block the Windows keyboard hook.
 			}
-			changes <- event.started
-		}, s.rememberForeground)
-		if err != nil {
-			s.app.Event.Emit("taf:hotkey-error")
-		}
+		},s.rememberForeground)
+		if err!=nil {s.app.Event.Emit("taf:hotkey-error")}
 	}()
 }
 

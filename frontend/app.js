@@ -59,6 +59,10 @@ let createRevisionTransport;
 let sessionFinished = Promise.resolve();
 let completeSession;
 let insertionError = "";
+let captureMode = "";
+let focusCheckTimer;
+let historyNoticeTimer;
+let historyNotice = false;
 let inserting = false;
 let capturePhase = "";
 let captureText = "";
@@ -188,13 +192,20 @@ async function connectModels(startup = false) {
 }
 
 function publishCaptureOverlay() {
-  if (!runtime || externalPanel || (!capturePhase && !overlayVisible)) return;
-  overlayVisible = Boolean(capturePhase);
-  const footer = capturePhase === "transcribing" ? "Finishing dictation" :
-    modelStatus || (held ? "Release Ctrl+Win to finish" : "Click mic or press Ctrl+Win to finish");
+  // Push-to-talk uses the floating preview. Click dictation has no preview,
+  // except for a brief non-activating history-only notification.
+  const phase = captureMode === "shortcut" ? capturePhase :
+    historyNotice && capturePhase ? "history" : "";
+  if (!runtime || externalPanel || (!phase && !overlayVisible)) return;
+  overlayVisible = Boolean(phase);
+  const footer = phase === "history" ? "Click mic to finish" :
+    capturePhase === "transcribing" ? "Finishing dictation" :
+    modelStatus || "Release Ctrl+Win to insert";
   queuedOverlay = {
-    phase: capturePhase, compact: layout === "compact", language: captureLanguage,
-    text: captureText, footer: insertionError || footer, palette: root.dataset.palette, levels: [...captureLevels]
+    phase, compact: layout === "compact", language: captureLanguage,
+    text: phase === "history" ? "Focus changed. Dictation is saved in Clipboard." : captureText,
+    footer: insertionError && phase !== "history" ? insertionError : footer,
+    palette: root.dataset.palette, levels: [...captureLevels]
   };
   if (!overlaySending) void sendCaptureOverlay();
 }
@@ -214,8 +225,44 @@ async function sendCaptureOverlay() {
 }
 
 function endCaptureOverlay() {
+  clearTimeout(historyNoticeTimer);
+  historyNotice = false;
   capturePhase = "";
   publishCaptureOverlay();
+}
+
+function markInsertionLost(error) {
+  if (insertionError) return;
+  console.error("Dictation insertion:", error);
+  insertionError = "Insertion stopped — text available in Clipboard";
+  showNotice(insertionError);
+  clearTimeout(focusCheckTimer);
+  if (captureMode === "mouse" && capturePhase) {
+    historyNotice = true;
+    clearTimeout(historyNoticeTimer);
+    historyNoticeTimer = setTimeout(() => {
+      historyNotice = false;
+      publishCaptureOverlay();
+    }, 2500);
+  }
+  publishCaptureOverlay();
+}
+
+// Check the external focus only during click dictation, even during silence.
+// Never inspect the cursor or follow the user to another application.
+async function monitorDestination(target) {
+  if (destination !== target || !active || captureMode !== "mouse" || insertionError) return;
+  try {
+    const {id, error} = await target;
+    if (destination !== target || !active || insertionError) return;
+    if (error || id === null || id === undefined) throw error || Error("No saved destination.");
+    await runtime.Call.ByName(services.window + "CheckDestination", id);
+  } catch (error) {
+    if (destination === target && active) markInsertionLost(error);
+    return;
+  }
+  if (destination === target && active && !insertionError)
+    focusCheckTimer = setTimeout(() => monitorDestination(target), 350);
 }
 
 // The same already-formatted snapshot feeds the overlay, expanded view and
@@ -225,7 +272,7 @@ function showDictationText(text = "", provisional = false) {
   lastText = text.split(/\n{2,}/).at(-1);
   showText(lastText || (provisional ? "" : "Ready to dictate."), "", provisional);
   publishCaptureOverlay();
-  revisionTransport?.update(text);
+  if (captureMode === "mouse" && !insertionError) revisionTransport?.update(text);
 }
 
 function receiveDictation(text) {
@@ -507,20 +554,23 @@ function syncMic() {
     if (active) {
       sessionFinished = new Promise(resolve => { completeSession = resolve; });
       insertionError = "";
-      destination = runtime.Call.ByName(services.window + "CaptureDestination", held && !latched)
-        .then(id => ({id}), error => ({error}));
-      const target = destination;
-      revisionTransport = createRevisionTransport(async (text, final) => {
-        const {id, error} = await target;
-        if (error || id === null || id === undefined) throw error || Error("No saved destination.");
-        return await runtime.Call.ByName(services.window + "ReviseDictation", id, text, final);
-      }, error => {
-        console.error("Dictation revision:", error);
-        insertionError = "Insertion stopped — text available in Clipboard";
-        showNotice(insertionError);
-        publishCaptureOverlay();
-      });
+      captureMode = held && !latched ? "shortcut" : "mouse";
+      clearTimeout(focusCheckTimer);
+      clearTimeout(historyNoticeTimer);
+      historyNotice = false;
+      destination = revisionTransport = null;
       capturePhase = "listening";
+      if (captureMode === "mouse") {
+        destination = runtime.Call.ByName(services.window + "CaptureDestination")
+          .then(id => ({id}), error => ({error}));
+        const target = destination;
+        revisionTransport = createRevisionTransport(async (text, final) => {
+          const {id, error} = await target;
+          if (error || id === null || id === undefined) throw error || Error("No saved destination.");
+          return await runtime.Call.ByName(services.window + "ReviseDictation", id, text, final);
+        }, markInsertionLost);
+        void monitorDestination(target);
+      }
       captureText = "";
       captureLevels = [0, 0, 0, 0, 0];
       captureLanguage = modelName(modelCatalog.find(entry => entry.id === (modelState.active || modelState.selected)));
@@ -529,6 +579,7 @@ function syncMic() {
       showDictationText();
       dictation.start(device);
     } else {
+      clearTimeout(focusCheckTimer);
       capturePhase = "transcribing";
       captureLevels = [0, 0, 0, 0, 0];
       publishCaptureOverlay();
@@ -851,8 +902,14 @@ async function showPanel(trigger) {
   openPanel.querySelector("[data-dismiss]").focus();
 }
 
-function setHeld(value) {
+function setHeld(value, releaseWindow) {
   if (native && value && panelTrigger) return;
+  if (native && !value && active && captureMode === "shortcut" && !destination) {
+    // Capture the window reported by the keyboard hook at release, before
+    // stopping and draining the recognizer. Never select the startup window.
+    destination = runtime.Call.ByName(services.window + "CaptureReleasedDestination", releaseWindow || 0)
+      .then(id => ({id}), error => ({error}));
+  }
   if (!value) latched = false;
   held = value;
   syncMic();
@@ -870,7 +927,8 @@ $$("[data-palettes]").forEach(group => {
   }
 });
 $$("[data-layout]").forEach(button => button.onclick = () => changeLayout(button.dataset.layout));
-$$("[data-mic]").forEach(button => button.onclick = () => {
+$("[data-mic]").forEach(button => button.onclick = () => {
+  if (native && active && captureMode === "shortcut") return;
   latched = !active;
   if (active) held = false;
   syncMic();
@@ -1067,14 +1125,29 @@ if (externalPanel) {
           inserting = true;
           held = latched = active = false;
           updateMicControls();
+          clearTimeout(focusCheckTimer);
           const target = destination;
           const transport = revisionTransport;
+          const mode = captureMode;
           const complete = completeSession;
           destination = revisionTransport = completeSession = null;
           try {
-            // The final snapshot is a revision, never a second paste.
             if (error) receiveDictation(text);
-            await transport?.finish(text, !error);
+            if (mode === "shortcut") {
+              // No partial result is sent to the destination in this mode.
+              // Use the original one-shot injector exactly once, on release.
+              if (!error && text) {
+                const result = await target;
+                if (!result || result.error || result.id === null || result.id === undefined)
+                  throw result?.error || Error("No release destination.");
+                await runtime.Call.ByName(services.window + "InsertReleasedDictation", result.id, text);
+              }
+            } else {
+              // The click path only revises the acknowledged snapshot.
+              await transport?.finish(text, !error && !insertionError);
+            }
+          } catch (insertError) {
+            markInsertionLost(insertError);
           } finally {
             try {
               const result = await target;
@@ -1085,6 +1158,7 @@ if (externalPanel) {
             }
             inserting = false;
             endCaptureOverlay();
+            captureMode = "";
             complete?.();
           }
           if (error) {
@@ -1108,7 +1182,10 @@ if (externalPanel) {
       }
       if (config[1].status === "fulfilled") commands = config[1].value.map(({t, r}) => [t, r]);
       if (config.some(result => result.status === "rejected")) showNotice("Some portable settings could not be loaded.");
-      runtime.Events.On("taf:hotkey", event => setHeld(event.data === true));
+      runtime.Events.On("taf:hotkey", event => {
+        const signal = event.data;
+        if (typeof signal?.pressed === "boolean") setHeld(signal.pressed, signal.window);
+      });
       runtime.Events.On("taf:hotkey-error", () => showNotice("Global shortcut is unavailable."));
       runtime.Events.On("taf:panel-change", event => {
         const {action, value} = JSON.parse(event.data);

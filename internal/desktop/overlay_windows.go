@@ -59,7 +59,6 @@ type overlayWindow struct {
 
 	// These fields are owned by the overlay's Windows message thread.
 	visible bool
-	raised  bool
 	bounds  rect
 	dpi     uint32
 }
@@ -84,6 +83,7 @@ func (s *WindowService) UpdateCaptureOverlay(state CaptureOverlayState) error {
 	s.focusMu.Lock()
 	target := s.destination.window
 	s.focusMu.Unlock()
+	if state.Phase == "history" {target=0}
 	if target == 0 {
 		target, _, _ = getForegroundWindow.Call()
 	}
@@ -197,7 +197,6 @@ func (o *overlayWindow) windowProc(hwnd uintptr, msg uint32, wParam, lParam uint
 		o.refresh(hwnd)
 		return 0
 	case wmOverlayClose:
-		o.restoreMainZOrder()
 		destroyWindow.Call(hwnd)
 		return 0
 	case 0x0002: // WM_DESTROY
@@ -219,7 +218,7 @@ func (o *overlayWindow) windowProc(hwnd uintptr, msg uint32, wParam, lParam uint
 // window. In compact mode, or when minimized by Windows, show the overlay.
 func (o *overlayWindow) refresh(hwnd uintptr) {
 	o.mu.Lock()
-	state, main, target, panelOpen := o.state, o.main, o.target, o.panelOpen
+	state, target, panelOpen := o.state, o.target, o.panelOpen
 	o.mu.Unlock()
 	if panelOpen {
 		// Do not change the main window's topmost group while it owns a
@@ -231,18 +230,9 @@ func (o *overlayWindow) refresh(hwnd uintptr) {
 		return
 	}
 
-	minimized, _, _ := isIconic.Call(main)
-	showOverlay := state.Phase != "" && (state.Compact || minimized != 0)
-	raiseMain := state.Phase != "" && !showOverlay
-	if raiseMain && !o.raised {
-		setMainTopmost(main, true)
-		o.raised = true
-	} else if !raiseMain && o.raised {
-		if !state.Compact {
-			o.restoreMainZOrder()
-		}
-		o.raised = false
-	}
+	// Only the separate non-activating overlay can be shown during
+	// shortcut dictation or a history-only notice. Never raise the main UI.
+	showOverlay := state.Phase != ""
 
 	if !showOverlay {
 		if o.visible {
@@ -255,6 +245,16 @@ func (o *overlayWindow) refresh(hwnd uintptr) {
 	bounds, dpi, ok := captureBounds(target)
 	if !ok {
 		return
+	}
+	if state.Phase == "history" {
+		monitor,_,_:=monitorFromWindow.Call(target,2)
+		var info monitorInfo
+		info.size=uint32(unsafe.Sizeof(info))
+		if ok,_,_:=getMonitorInfo.Call(monitor,uintptr(unsafe.Pointer(&info)));ok!=0 {
+			height:=bounds.bottom-bounds.top
+			bounds.top=info.work.top+(info.work.bottom-info.work.top-height)/2
+			bounds.bottom=bounds.top+height
+		}
 	}
 	if !o.visible || bounds != o.bounds || dpi != o.dpi {
 		o.bounds, o.dpi = bounds, dpi
@@ -276,27 +276,6 @@ func (o *overlayWindow) refresh(hwnd uintptr) {
 		setWindowPos.Call(hwnd, ^uintptr(0), 0, 0, 0, 0, swpNoActivate|swpNoSize|swpNoMove)
 	}
 	invalidateRect.Call(hwnd, 0, 0)
-}
-
-func (o *overlayWindow) restoreMainZOrder() {
-	if o.raised {
-		o.mu.Lock()
-		main := o.main
-		o.mu.Unlock()
-		setMainTopmost(main, false)
-		o.raised = false
-	}
-}
-
-func setMainTopmost(hwnd uintptr, topmost bool) {
-	const swpNoSize = 1
-	const swpNoMove = 2
-	const swpAsyncWindowPos = 0x4000
-	order := ^uintptr(1) // HWND_NOTOPMOST
-	if topmost {
-		order = ^uintptr(0) // HWND_TOPMOST
-	}
-	setWindowPos.Call(hwnd, order, 0, 0, 0, 0, swpNoActivate|swpNoSize|swpNoMove|swpAsyncWindowPos)
 }
 
 func scaleOverlay(value int32, dpi uint32) int32 {

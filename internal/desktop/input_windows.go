@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 	"runtime"
-	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode/utf16"
@@ -26,12 +25,6 @@ const (
 	keyEventKeyUp   = 0x0002
 	keyEventUnicode = 0x0004
 )
-
-// The keyboard hook owns the physical chord; injected events never change it.
-// The epoch invalidates revisions after real editing input.
-var revisionHeldCtrl atomic.Uint32
-var revisionEpoch atomic.Uint64
-var revisionHooksReady atomic.Bool
 
 var (
 	user32                   = syscall.NewLazyDLL("user32.dll")
@@ -137,15 +130,7 @@ func runHotkey(onEvent func(hotkeyEvent), onForeground func(uintptr)) error {
 	}
 
 	var chord hotkey
-	revisionHeldCtrl.Store(0)
-	defer revisionHeldCtrl.Store(0)
 	callback := syscall.NewCallback(func(code int32, kind uintptr, key *keyboardEvent) uintptr {
-		if code == 0 && key.flags&llInjected != 0 && key.extraInfo == revisionRestoreTag &&
-			(kind == wmKeyDown || kind == wmSysKeyDown) &&
-			key.key >= keyLeftCtrl && key.key <= keyRightCtrl &&
-			chord.ctrl&(1<<(key.key-keyLeftCtrl)) == 0 {
-			return 1
-		}
 		if code == 0 && key.flags&llInjected == 0 {
 			switch kind {
 			case wmKeyDown, wmSysKeyDown, wmKeyUp, wmSysKeyUp:
@@ -155,14 +140,6 @@ func runHotkey(onEvent func(hotkeyEvent), onForeground func(uintptr)) error {
 					allowStart = !keyPressed(keyAlt) && !keyPressed(keyShift)
 				}
 				event := chord.update(key.key, down, allowStart)
-				mask := uint32(0)
-				if chord.captured&chord.win != 0 && !chord.cancelled {
-					mask = uint32(chord.ctrl)
-				}
-				revisionHeldCtrl.Store(mask)
-				if down && !event.swallow && key.key != keyLeftCtrl && key.key != keyRightCtrl {
-					revisionEpoch.Add(1)
-				}
 				if event.started || event.released || event.finished {
 					onEvent(event)
 				}
@@ -184,15 +161,6 @@ func runHotkey(onEvent func(hotkeyEvent), onForeground func(uintptr)) error {
 		return fmt.Errorf("SetWindowsHookExW: %w", err)
 	}
 	defer unhookWindowsHookEx.Call(hook)
-
-	// Mouse clicks in an external editor can move its caret without changing
-	// the focused HWND. Invalidate the revision rather than deleting text at
-	// the new position. Clicks in our own compact bar are not editing input.
-	mouseHook, err := installRevisionMouseHook(module)
-	if err != nil { return err }
-	defer unhookWindowsHookEx.Call(mouseHook)
-	revisionHooksReady.Store(true)
-	defer revisionHooksReady.Store(false)
 
 	var msg message
 	for {

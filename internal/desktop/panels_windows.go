@@ -78,10 +78,8 @@ func (s *WindowService) OpenPanel(name, state string) error {
 	s.overlay.setPanelOpen(true)
 	modal.Show()
 	s.window.AttachModal(modal)
-	// The capture overlay may have temporarily promoted the expanded
-	// owner to TOPMOST. Always put its modal in the same group, after
-	// attaching the owner, so the editor cannot end up behind it.
-	modal.SetAlwaysOnTop(true)
+	// Keep the modal above the compact topmost owner.
+	modal.SetAlwaysOnTop(s.compact.Load())
 	modal.Focus()
 	return nil
 }
@@ -108,20 +106,10 @@ func (s *WindowService) dismissPanel(modal *application.WebviewWindow) {
 	s.panel = nil
 	s.panelState = ""
 	s.window.SetEnabled(true)
-	passive := s.compact.Load() || s.overlay.capturing()
-	if passive {
-		// Restore the external target before hiding the foreground modal.
-		s.restorePreviousForeground(uintptr(s.window.NativeWindow()), uintptr(modal.NativeWindow()))
-	}
 	modal.Hide()
 	s.overlay.setPanelOpen(false)
 	s.panelOpen.Store(false)
-	if passive {
-		s.restorePreviousForeground(uintptr(s.window.NativeWindow()), uintptr(modal.NativeWindow()))
-	} else {
-		s.window.Show()
-		s.window.Focus()
-	}
+	if !s.compact.Load() {s.window.Focus()}
 	s.app.Event.Emit("taf:panel-closed", modal.Name())
 }
 
