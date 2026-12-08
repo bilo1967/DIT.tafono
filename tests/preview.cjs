@@ -73,7 +73,7 @@ async function main() {
       await page.getByRole("button", {name: "Open Clipboard"}).click();
       const expected = await page.locator("#segments li p").first().innerText();
       await page.locator("#segments button").first().click();
-      await page.waitForFunction(async text => (await navigator.clipboard.readText()) === text, expected);
+      await page.waitForFunction(async text => (await navigator.clipboard.readText()).replace(/\r\n/g, "\n") === text, expected);
       await page.keyboard.press("Escape");
 
       checkpoint = "commands";
@@ -106,13 +106,13 @@ async function main() {
       assert.equal(await page.locator("#history-count").innerText(), "3");
       const allSegments = (await page.locator("#segments li p").allTextContents()).reverse().join("\n\n");
       await page.getByRole("button", {name: "Copy All"}).click();
-      await page.waitForFunction(async text => (await navigator.clipboard.readText()) === text, allSegments);
+      await page.waitForFunction(async text => (await navigator.clipboard.readText()).replace(/\r\n/g, "\n") === text, allSegments);
       await page.getByRole("button", {name: "Clear All"}).click();
       assert.equal(await page.locator("#history-count").innerText(), "0");
       assert.ok(await page.getByText("No captured segments.").isVisible());
       assert.ok(await page.getByRole("button", {name: "Clear All"}).isDisabled());
       assert.ok(await page.getByRole("button", {name: "Copy All"}).isDisabled());
-      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), allSegments);
+      assert.equal(await page.evaluate(async () => (await navigator.clipboard.readText()).replace(/\r\n/g, "\n")), allSegments);
       await page.keyboard.press("Escape");
       checkpoint = "layout";
       await page.getByRole("button", {name: "Collapse to bar"}).click();
