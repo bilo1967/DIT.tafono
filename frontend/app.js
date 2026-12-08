@@ -194,15 +194,15 @@ function publishCaptureOverlay() {
   // Push-to-talk uses the floating preview. Click dictation has no preview,
   // except for a brief non-activating history-only notification.
   const phase = captureMode === "shortcut" ? capturePhase :
-    historyNotice && capturePhase ? "history" : "";
+    historyNotice ? "history" : "";
   if (!runtime || externalPanel || (!phase && !overlayVisible)) return;
   overlayVisible = Boolean(phase);
-  const footer = phase === "history" ? "Click mic to finish" :
+  const footer = phase === "history" ? (capturePhase ? "Click mic to finish" : "Text available in Clipboard") :
     capturePhase === "transcribing" ? "Finishing dictation" :
     modelStatus || "Release Ctrl+Win to insert";
   queuedOverlay = {
     phase, compact: layout === "compact", language: captureLanguage,
-    text: phase === "history" ? "Insertion stopped. Dictation is saved in Clipboard." : captureText,
+    text: phase === "history" ? insertionError : captureText,
     footer: insertionError && phase !== "history" ? insertionError : footer,
     palette: root.dataset.palette, levels: [...captureLevels]
   };
@@ -225,23 +225,25 @@ async function sendCaptureOverlay() {
 
 function endCaptureOverlay() {
   clearTimeout(historyNoticeTimer);
-  historyNotice = false;
   capturePhase = "";
+  if (historyNotice) {
+    historyNoticeTimer = setTimeout(() => {
+      historyNotice = false;
+      publishCaptureOverlay();
+    }, 5000);
+  }
   publishCaptureOverlay();
 }
 
 function markInsertionLost(error) {
   if (insertionError) return;
   console.error("Dictation insertion:", error);
-  insertionError = "Insertion stopped — text available in Clipboard";
+  insertionError = "Insertion stopped: " + (error?.message || String(error));
   showNotice(insertionError);
   if (captureMode === "mouse" && capturePhase) {
     historyNotice = true;
     clearTimeout(historyNoticeTimer);
-    historyNoticeTimer = setTimeout(() => {
-      historyNotice = false;
-      publishCaptureOverlay();
-    }, 2500);
+
   }
   publishCaptureOverlay();
 }
@@ -538,6 +540,7 @@ function syncMic() {
       captureMode = held && !latched ? "shortcut" : "mouse";
       clearTimeout(historyNoticeTimer);
       historyNotice = false;
+      publishCaptureOverlay();
       destination = revisionTransport = null;
       capturePhase = "listening";
       if (captureMode === "mouse") {

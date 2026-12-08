@@ -5,9 +5,21 @@ package desktop
 import (
 	"fmt"
 	"os"
+	"path/filepath"
+	"log"
 	"time"
 	"unsafe"
 )
+
+// Diagnostic log contains window handles and errors only, never dictated text.
+func focusLog(format string, args ...any) {
+	exe, err := os.Executable()
+	if err != nil { return }
+	f, err := os.OpenFile(filepath.Join(filepath.Dir(exe), "DIT.tafono-focus.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil { return }
+	defer f.Close()
+	log.New(f, "", log.LstdFlags|log.Lmicroseconds).Printf(format, args...)
+}
 
 func (s *WindowService) rememberedWindow() uintptr {return s.previousWindow.Load()}
 
@@ -40,10 +52,15 @@ func (s *WindowService) startDestination(target focusTarget) (uint64,error) {
 // CaptureDestination is used only for the clicked microphone. The compact
 // bar normally remains passive. If WebView2 activated it, restore the last
 // external window once, at the beginning, never during later revisions.
-func (s *WindowService) CaptureDestination() (uint64,error) {
+func (s *WindowService) CaptureDestination() (id uint64, err error) {
 	s.insertionMu.Lock()
 	defer s.insertionMu.Unlock()
 	target:=foregroundTarget()
+	focusLog("click start foreground=%#x pid=%d remembered=%#x main=%#x", target.window, target.process, s.rememberedWindow(), uintptr(s.window.NativeWindow()))
+	defer func(){
+		active := foregroundTarget()
+		focusLog("click capture result id=%d foreground=%#x pid=%d error=%v", id, active.window, active.process, err)
+	}()
 	if !externalTarget(target) {
 		foreground,_,_:=getForegroundWindow.Call()
 		previous:=s.rememberedWindow()
@@ -53,7 +70,8 @@ func (s *WindowService) CaptureDestination() (uint64,error) {
 			pid==0 || pid==uint32(os.Getpid()) || s.panelOpen.Load() {
 			return 0,fmt.Errorf("no external text destination has focus")
 		}
-		setForegroundWindow.Call(previous)
+		ok, _, _ := setForegroundWindow.Call(previous)
+		focusLog("restore hwnd=%#x result=%d", previous, ok)
 		deadline:=time.Now().Add(300*time.Millisecond)
 		for {
 			target=foregroundTarget()
@@ -94,9 +112,20 @@ func (s *WindowService) checkedDestination(id uint64) (focusTarget,error) {
 
 // ReviseDictation is the clicked microphone path: only cumulative text
 // revisions, no synthesized Ctrl or Win key events.
-func (s *WindowService) ReviseDictation(id uint64,text string,final bool) (bool,error) {
+func (s *WindowService) ReviseDictation(id uint64,text string,final bool) (accepted bool, err error) {
 	s.insertionMu.Lock()
 	defer s.insertionMu.Unlock()
+	if s.loggedRevisionID != id {
+		s.loggedRevisionID = id
+		active := foregroundTarget()
+		focusLog("first revision id=%d target=%#x foreground=%#x", id, s.destination.window, active.window)
+	}
+	defer func(){
+		if err != nil {
+			active := foregroundTarget()
+			focusLog("revision failed id=%d target=%#x foreground=%#x error=%v", id, s.destination.window, active.window, err)
+		}
+	}()
 	target,err:=s.checkedDestination(id)
 	if err!=nil{return false,err}
 	return s.insertion.apply(text,func(edit textRevision)(bool,error){
