@@ -251,14 +251,20 @@ func (o *overlayWindow) refresh(hwnd uintptr) {
 		var info monitorInfo
 		info.size=uint32(unsafe.Sizeof(info))
 		if ok,_,_:=getMonitorInfo.Call(monitor,uintptr(unsafe.Pointer(&info)));ok!=0 {
-			height:=bounds.bottom-bounds.top
-			bounds.top=info.work.top+(info.work.bottom-info.work.top-height)/2
-			bounds.bottom=bounds.top+height
+			height := scaleOverlay(68, dpi)
+			width := min(info.work.right-info.work.left-scaleOverlay(24, dpi), scaleOverlay(480, dpi))
+			if width > 0 {
+				bounds.left = info.work.left+(info.work.right-info.work.left-width)/2
+				bounds.right = bounds.left+width
+			}
+			bounds.top = info.work.top+(info.work.bottom-info.work.top-height)/2
+			bounds.bottom = bounds.top+height
 		}
 	}
 	if !o.visible || bounds != o.bounds || dpi != o.dpi {
 		o.bounds, o.dpi = bounds, dpi
 		diameter := uintptr(scaleOverlay(22, dpi))
+		if state.Phase == "history" { diameter = uintptr(bounds.bottom-bounds.top) }
 		region, _, _ := createRoundRectRgn.Call(0, 0, uintptr(bounds.right-bounds.left+1), uintptr(bounds.bottom-bounds.top+1), diameter, diameter)
 		if region != 0 {
 			if result, _, _ := setWindowRgn.Call(hwnd, region, 0); result == 0 {

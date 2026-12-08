@@ -122,6 +122,24 @@ func (o *overlayWindow) draw(dc uintptr, width, height int32) {
 	o.mu.Unlock()
 	colors := captureColors(state.Palette)
 	scale := func(px int32) int32 { return scaleOverlay(px, o.dpi) }
+	// A history-only notification is a dark pill, not a transcription panel.
+	if state.Phase == "history" {
+		fillOverlay(dc, rect{0, 0, width, height}, colors.band)
+		setBkMode.Call(dc, 1)
+		setTextColor.Call(dc, windowsColor(colors.paper))
+		reset := useOverlayFont(dc, 15, 400, o.dpi)
+		defer reset()
+		const centerWrap = 0x0001 | 0x0010 | 0x0800 // CENTER | WORDBREAK | NOPREFIX
+		const calculate = 0x0400
+		pad := scale(30)
+		area := rect{pad, 0, width-pad, height}
+		measured := area
+		text := overlayBody(state)
+		textHeight := drawOverlayText(dc, text, &measured, centerWrap|calculate)
+		area.top = max(0, (height-textHeight)/2)
+		drawOverlayText(dc, text, &area, centerWrap)
+		return
+	}
 	pad, header, footer := scale(12), scale(24), scale(23)
 	body := rect{pad, header, width-pad, height-footer}
 	fillOverlay(dc, rect{0, 0, width, height}, colors.band)

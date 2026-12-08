@@ -224,26 +224,25 @@ async function sendCaptureOverlay() {
 }
 
 function endCaptureOverlay() {
-  clearTimeout(historyNoticeTimer);
   capturePhase = "";
-  if (historyNotice) {
-    historyNoticeTimer = setTimeout(() => {
-      historyNotice = false;
-      publishCaptureOverlay();
-    }, 5000);
-  }
   publishCaptureOverlay();
 }
 
 function markInsertionLost(error) {
   if (insertionError) return;
   console.error("Dictation insertion:", error);
-  insertionError = "Insertion stopped: " + (error?.message || String(error));
+  const detail = error?.message || String(error);
+  insertionError = captureMode === "mouse" && /original (destination lost focus|target no longer has focus)/i.test(detail)
+    ? "Destination lost focus: dictation is continuing in the app"
+    : "Insertion stopped: " + detail;
   showNotice(insertionError);
   if (captureMode === "mouse" && capturePhase) {
     historyNotice = true;
     clearTimeout(historyNoticeTimer);
-
+    historyNoticeTimer = setTimeout(() => {
+      historyNotice = false;
+      publishCaptureOverlay();
+    }, 4000);
   }
   publishCaptureOverlay();
 }
