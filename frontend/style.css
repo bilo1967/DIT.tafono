@@ -234,6 +234,9 @@ svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColo
 .segments li.empty { display: block; color: var(--soft); }
 .segments .danger, .history-actions .danger { color: #983d35; }
 .history-actions { flex: none; padding: 10px 19px; border-top: 1px solid var(--line); background: var(--sheet); }
+.history-actions { gap: 8px; }
+.history-actions button { display: inline-flex; align-items: center; gap: 6px; }
+.history-actions button svg { width: 16px; height: 16px; }
 .history-actions button:disabled { opacity: .5; cursor: default; }
 .segments p { margin: 2px 0; overflow-wrap: anywhere; }
 .segments time { color: var(--quiet); font-size: 11px; }
@@ -305,7 +308,7 @@ html[data-layout="compact"] #notice { bottom: 3px; font-size: 10px; }
 }
 .browser .preview-tools { display: flex; gap: 8px; align-items: center; color: #47504a; font-size: 12px; font-weight: 650; }
 .browser .shell { border-radius: 15px; width: min(550px, calc(100vw - 24px)); height: min(600px, calc(100dvh - 65px)); box-shadow: 0 14px 40px #26362b2b; }
-html[data-layout="compact"] .browser .shell { width: min(448px, calc(100vw - 24px)); height: 66px; border-radius: 100vmax; }
+html[data-layout="compact"] .browser .shell { width: min(320px, calc(100vw - 24px)); height: 66px; border-radius: 100vmax; }
 
 @media (prefers-reduced-motion: reduce) {
   .cursor, .meter > i { animation: none; transition: none; }
@@ -357,3 +360,7 @@ html[data-layout="compact"] .browser .shell { width: min(448px, calc(100vw - 24p
 }
 
 #settings-build { flex: none; padding: 5px 19px 8px; text-align: right; color: var(--soft); font-size: 11px; }
+
+.compact-status { white-space: normal; }
+.compact .meter { gap: 2px; }
+.compact .meter > i { flex: 1 1 3px; min-width: 1px; max-width: 3px; }

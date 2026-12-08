@@ -77,14 +77,14 @@ async function main() {
       await page.keyboard.press("Escape");
 
       checkpoint = "commands";
-      await page.getByRole("button", {name: "Voice Commands"}).click();
+      await page.getByRole("button", {name: "Voice Commands/Hotwords"}).click();
       await page.getByRole("button", {name: "Add command"}).click();
       await page.getByRole("textbox", {name: "Spoken phrase"}).last().fill("altra riga");
       await page.getByRole("textbox", {name: "Replacement"}).last().fill("\\n");
       await page.getByRole("button", {name: "Save"}).click();
       const browserCommands = await page.evaluate(() => JSON.parse(localStorage.getItem("taf.commands")));
       assert.deepEqual(browserCommands.at(-1), ["altra riga", "\n"]);
-      await page.getByRole("button", {name: "Voice Commands"}).click();
+      await page.getByRole("button", {name: "Voice Commands/Hotwords"}).click();
       assert.equal(await page.getByRole("textbox", {name: "Replacement"}).last().inputValue(), "\\n");
       await page.keyboard.press("Escape");
 
@@ -104,11 +104,15 @@ async function main() {
       assert.equal(await page.locator("#history").evaluate(dialog => dialog.matches(":modal")), true);
       await page.getByRole("button", {name: "Delete segment at", exact: false}).first().click();
       assert.equal(await page.locator("#history-count").innerText(), "3");
-      await page.getByRole("button", {name: "Clear Clipboard History"}).click();
+      const allSegments = (await page.locator("#segments li p").allTextContents()).reverse().join("\n\n");
+      await page.getByRole("button", {name: "Copy All"}).click();
+      await page.waitForFunction(async text => (await navigator.clipboard.readText()) === text, allSegments);
+      await page.getByRole("button", {name: "Clear All"}).click();
       assert.equal(await page.locator("#history-count").innerText(), "0");
       assert.ok(await page.getByText("No captured segments.").isVisible());
-      assert.ok(await page.getByRole("button", {name: "Clear Clipboard History"}).isDisabled());
-      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), expected);
+      assert.ok(await page.getByRole("button", {name: "Clear All"}).isDisabled());
+      assert.ok(await page.getByRole("button", {name: "Copy All"}).isDisabled());
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), allSegments);
       await page.keyboard.press("Escape");
       checkpoint = "layout";
       await page.getByRole("button", {name: "Collapse to bar"}).click();
@@ -233,7 +237,7 @@ async function main() {
       assert.equal(await settings.locator("#settings-build").isVisible(), false);
       await segments.getByText("Segment 34", {exact: true}).waitFor();
       assert.ok(await segments.evaluate(list => list.scrollHeight > list.clientHeight));
-      const clearHistory = settings.getByRole("button", {name: "Clear Clipboard History"});
+      const clearHistory = settings.getByRole("button", {name: "Clear All"});
       const clearPosition = await clearHistory.boundingBox();
       await segments.evaluate(list => { list.scrollTop = list.scrollHeight; });
       assert.ok(await segments.evaluate(list => list.scrollTop > 0));
@@ -334,13 +338,13 @@ async function main() {
         Array.from({length: 35}, (_, index) => ["Command " + index, "Replacement " + index])
       )));
       await page.reload();
-      await page.getByRole("button", {name: "Voice Commands"}).click();
+      await page.getByRole("button", {name: "Voice Commands/Hotwords"}).click();
       const commandRows = page.locator("#command-rows");
       assert.ok(await commandRows.evaluate(element => element.scrollHeight > element.clientHeight));
       await commandRows.evaluate(element => { element.scrollTop = element.scrollHeight; });
       assert.ok(await commandRows.evaluate(element => element.scrollTop > 0));
       await page.getByRole("button", {name: "Save"}).click();
-      await page.getByRole("button", {name: "Voice Commands"}).waitFor();
+      await page.getByRole("button", {name: "Voice Commands/Hotwords"}).waitFor();
       assert.equal(await page.locator("#commands").isVisible(), false);
 
     } finally {

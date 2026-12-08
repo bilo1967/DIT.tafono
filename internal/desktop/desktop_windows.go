@@ -19,7 +19,7 @@ import (
 
 const (
 	productName = "DIT.tafono Portable"
-	compactWidth  = 448
+	compactWidth  = 320
 	compactHeight = 66
 	fullWidth     = 550
 	fullHeight    = 600

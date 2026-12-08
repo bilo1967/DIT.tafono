@@ -48,7 +48,7 @@ let demo = !native && loadSetting("demo", true);
 let modelCatalog = [];
 let modelState = {revision: -1, selected: "", active: "", pending: "", installed: []};
 let modelStatus = "";
-const idleMicStatus = "Press Ctrl+Win to activate the microphone.";
+const idleMicStatus = "Hold Ctrl+Win to dictate";
 let micStatus = idleMicStatus;
 let renderedModels = "";
 let hasProKey = false;
@@ -159,13 +159,14 @@ function updateModelState(state) {
     modelLanguage.value = modelName(current) || modelCatalog[0].language;
   }
   const name = pending ? pending.language + " " + pending.label : "";
+  const shortName = pending ? pending.language.slice(0, 3) + " " + pending.label.replace(/^Community\b/i, "Com").replace(/\s*[·–—-]\s*\d{3}\b.*$/, "") : "";
   const mb = n => Math.round(n / 1048576);
   modelStatus = "";
   if (state.phase === "downloading") {
     const amount = state.bytes > 0 ? " · " + mb(state.bytes) + (state.total > 0 ? "/" + mb(state.total) : "") + " MB" : "";
     modelStatus = "Downloading " + name + amount;
   } else if (state.phase === "loading") {
-    modelStatus = "Loading " + name + "…";
+    modelStatus = "Loading " + shortName;
   } else if (state.phase === "cancelling") {
     modelStatus = "Cancelling download…";
   } else if (state.error) {
@@ -375,6 +376,7 @@ function renderHistory() {
   const list = $("#segments");
   list.replaceChildren();
   $("#clear-history").disabled = history.length === 0;
+  $("#copy-history").disabled = history.length === 0;
   if (!history.length) {
     const li = document.createElement("li");
     li.textContent = "No captured segments.";
@@ -978,6 +980,18 @@ $("#command-form").onsubmit = async event => {
     showNotice(String(error.message || error));
   } finally {
     save.disabled = false;
+  }
+};
+$("#copy-history").onclick = async () => {
+  // History is displayed newest first; export the text in chronological order.
+  const text = [...history].reverse().map(segment => segment.text).join("\n\n");
+  if (!text) return;
+  try {
+    if (runtime) await runtime.Call.ByName(services.window + "Copy", text);
+    else await navigator.clipboard.writeText(text);
+    showNotice("All segments copied");
+  } catch {
+    showNotice("Could not copy the segments.");
   }
 };
 $("#clear-history").onclick = async () => {
