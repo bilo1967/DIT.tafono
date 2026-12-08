@@ -29,8 +29,6 @@ const (
 var buildNumber = "0"
 
 var (
-	getWindowLongPtrCompact = user32.NewProc("GetWindowLongPtrW")
-	setWindowLongPtrCompact = user32.NewProc("SetWindowLongPtrW")
 	getWindowRect      = user32.NewProc("GetWindowRect")
 	getDPIForWindow    = user32.NewProc("GetDpiForWindow")
 	setWindowRgn       = user32.NewProc("SetWindowRgn")
@@ -134,27 +132,7 @@ func (s *WindowService) SetCompact(compact bool) {
 		}
 	}
 	s.shapeWindow()
-	s.setCompactActivation(compact)
 	s.hotkeyOnce.Do(s.startHotkey)
-}
-
-// setCompactActivation changes only the native extended style.
-// No subclass or mouse hook is installed.
-func (s *WindowService) setCompactActivation(compact bool) {
-	handle := uintptr(s.window.NativeWindow())
-	if handle == 0 { return }
-	index := ^uintptr(19) // GWL_EXSTYLE (-20)
-	const noActivate = 0x08000000
-	style, _, _ := getWindowLongPtrCompact.Call(handle, index)
-	next := style &^ noActivate
-	if compact { next |= noActivate }
-	if style != next {
-		setWindowLongPtrCompact.Call(handle, index, next)
-		// SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
-		setWindowPos.Call(handle, 0, 0, 0, 0, 0, 0x37)
-	}
-	actual, _, _ := getWindowLongPtrCompact.Call(handle, index)
-	focusLog("compact=%t hwnd=%#x style=%#x", compact, handle, actual)
 }
 
 // shapeWindow clips the transparent corners so they pass mouse input through.
