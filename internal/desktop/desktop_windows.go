@@ -54,7 +54,6 @@ type WindowService struct {
 	insertionMu sync.Mutex
 	focusMu sync.Mutex
 	previousWindow atomic.Uintptr
-	focusWatch atomic.Pointer[destinationWatch]
 	destination focusTarget
 	destinationID uint64
 	insertion revisionWriter // protected by insertionMu

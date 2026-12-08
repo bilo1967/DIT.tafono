@@ -76,7 +76,7 @@ func revisionOtherModifier() bool {
 // The guard verifies that the user's test session has not been interrupted.
 // An uncertain partial write is an error, never a reason to resend the text.
 func sendRevision(target focusTarget, edit textRevision, ctrl uint8, guard func() bool) (int, int, error) {
-	if target.window == 0 || currentFocus() != target {
+	if target.window == 0 || !windowHasFocus(target.window) {
 		return 0, 0, fmt.Errorf("original target no longer has focus")
 	}
 	if !guard() { return 0, 0, fmt.Errorf("test session interrupted") }
@@ -86,7 +86,7 @@ func sendRevision(target focusTarget, edit textRevision, ctrl uint8, guard func(
 	}
 	events := revisionInputs(edit, ctrl)
 	if len(events) == 0 { return 0, 0, nil }
-	if currentFocus() != target || !guard() || revisionPressedCtrl() != ctrl || revisionOtherModifier() {
+	if !windowHasFocus(target.window) || !guard() || revisionPressedCtrl() != ctrl || revisionOtherModifier() {
 		return 0, len(events), fmt.Errorf("focus or modifier state changed before SendInput")
 	}
 	sent, _, err := sendInput.Call(uintptr(len(events)), uintptr(unsafe.Pointer(&events[0])), unsafe.Sizeof(events[0]))

@@ -5,25 +5,18 @@ package desktop
 import (
 	"fmt"
 	"os"
-	"sync/atomic"
 	"time"
 	"unsafe"
 )
 
-// Watch only foreground-window changes, not mouse clicks, keyboard editing
-// or caret movement. The WinEvent callback performs atomic operations only.
-type destinationWatch struct {
-	window uintptr
-	lost atomic.Bool
-}
-
 func (s *WindowService) rememberedWindow() uintptr {return s.previousWindow.Load()}
 
 func (s *WindowService) rememberForeground(window uintptr) {
-	if window==0{return}
-	s.previousWindow.Store(window)
-	if watch:=s.focusWatch.Load();watch!=nil && window!=watch.window {
-		watch.lost.Store(true)
+	if window == 0 { return }
+	var pid uint32
+	getWindowThreadProcessID.Call(window, uintptr(unsafe.Pointer(&pid)))
+	if pid != 0 && pid != uint32(os.Getpid()) {
+		s.previousWindow.Store(window)
 	}
 }
 
@@ -35,18 +28,12 @@ func externalTarget(target focusTarget) bool {
 // a new lease and an empty native revision writer.
 func (s *WindowService) startDestination(target focusTarget) (uint64,error) {
 	if !externalTarget(target){return 0,fmt.Errorf("no external text destination has focus")}
-	watch:=&destinationWatch{window:target.window}
 	s.focusMu.Lock()
 	s.destinationID++
 	id:=s.destinationID
 	s.destination=target
 	s.insertion=revisionWriter{}
-	s.focusWatch.Store(watch)
 	s.focusMu.Unlock()
-	if currentFocus()!=target {
-		watch.lost.Store(true)
-		return id,nil
-	}
 	return id,nil
 }
 
@@ -56,7 +43,7 @@ func (s *WindowService) startDestination(target focusTarget) (uint64,error) {
 func (s *WindowService) CaptureDestination() (uint64,error) {
 	s.insertionMu.Lock()
 	defer s.insertionMu.Unlock()
-	target:=currentFocus()
+	target:=foregroundTarget()
 	if !externalTarget(target) {
 		foreground,_,_:=getForegroundWindow.Call()
 		previous:=s.rememberedWindow()
@@ -69,7 +56,7 @@ func (s *WindowService) CaptureDestination() (uint64,error) {
 		setForegroundWindow.Call(previous)
 		deadline:=time.Now().Add(300*time.Millisecond)
 		for {
-			target=currentFocus()
+			target=foregroundTarget()
 			if externalTarget(target) && target.window==previous {break}
 			foreground,_,_=getForegroundWindow.Call()
 			if time.Now().After(deadline) || (foreground!=previous && foreground!=uintptr(s.window.NativeWindow())) {
@@ -86,7 +73,7 @@ func (s *WindowService) CaptureDestination() (uint64,error) {
 func (s *WindowService) CaptureReleasedDestination(window uint64) (uint64,error) {
 	s.insertionMu.Lock()
 	defer s.insertionMu.Unlock()
-	target:=currentFocus()
+	target:=foregroundTarget()
 	if window==0 || target.window!=uintptr(window) {
 		return 0,fmt.Errorf("the selected window changed after shortcut release")
 	}
@@ -96,12 +83,10 @@ func (s *WindowService) CaptureReleasedDestination(window uint64) (uint64,error)
 func (s *WindowService) checkedDestination(id uint64) (focusTarget,error) {
 	s.focusMu.Lock()
 	target:=s.destination
-	watch:=s.focusWatch.Load()
-	valid:=id==s.destinationID && target.window!=0 && watch!=nil
+	valid:=id==s.destinationID && target.window!=0
 	s.focusMu.Unlock()
 	if !valid{return focusTarget{},fmt.Errorf("the dictation destination is no longer available")}
-	if watch.lost.Load() || s.panelOpen.Load() || currentFocus()!=target {
-		watch.lost.Store(true)
+	if s.panelOpen.Load() || !windowHasFocus(target.window) {
 		return focusTarget{},fmt.Errorf("the original destination lost focus")
 	}
 	return target,nil
@@ -116,18 +101,17 @@ func (s *WindowService) ReviseDictation(id uint64,text string,final bool) (bool,
 	if err!=nil{return false,err}
 	return s.insertion.apply(text,func(edit textRevision)(bool,error){
 		guard:=func()bool{
-			watch:=s.focusWatch.Load()
-			return watch!=nil && !watch.lost.Load() && !s.panelOpen.Load()
+			return !s.panelOpen.Load() && windowHasFocus(target.window)
 		}
 		wait:=100*time.Millisecond
 		if final{wait=2*time.Second}
 		deadline:=time.Now().Add(wait)
 		for {
-			if !guard() || currentFocus()!=target{return false,fmt.Errorf("the original destination lost focus")}
+			if !guard() || !windowHasFocus(target.window){return false,fmt.Errorf("the original destination lost focus")}
 			if !revisionOtherModifier() && revisionPressedCtrl()==0 {
 				sent,_,err:=sendRevision(target,edit,0,guard)
 				if err==nil{return true,nil}
-				if sent!=0 || !guard() || currentFocus()!=target ||
+				if sent!=0 || !guard() || !windowHasFocus(target.window) ||
 					(!revisionOtherModifier() && revisionPressedCtrl()==0) {
 					return false,err
 				}
@@ -158,7 +142,6 @@ func (s *WindowService) ReleaseDestination(id uint64) {
 	defer s.focusMu.Unlock()
 	if id==s.destinationID {
 		s.destination=focusTarget{}
-		s.focusWatch.Store(nil)
 		s.insertion=revisionWriter{}
 	}
 }

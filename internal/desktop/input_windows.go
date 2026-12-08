@@ -176,6 +176,21 @@ func runHotkey(onEvent func(hotkeyEvent), onForeground func(uintptr)) error {
 	}
 }
 
+// windowHasFocus deliberately ignores child controls and caret state.
+func windowHasFocus(window uintptr) bool {
+	active, _, _ := getForegroundWindow.Call()
+	return window != 0 && active == window
+}
+
+// foregroundTarget captures only the top-level window and its owner.
+func foregroundTarget() focusTarget {
+	window, _, _ := getForegroundWindow.Call()
+	if window == 0 { return focusTarget{} }
+	var process uint32
+	thread, _, _ := getWindowThreadProcessID.Call(window, uintptr(unsafe.Pointer(&process)))
+	return focusTarget{window: window, thread: uint32(thread), process: process}
+}
+
 func currentFocus() focusTarget {
 	window, _, _ := getForegroundWindow.Call()
 	return focusForWindow(window)
@@ -212,7 +227,7 @@ func insertAtFocus(target focusTarget, text string) error {
 	// The hook sees key-up before Windows updates the asynchronous key state.
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		if currentFocus() != target {
+		if !windowHasFocus(target.window) {
 			return fmt.Errorf("the original destination no longer has focus")
 		}
 		if !keyPressed(keyLeftCtrl) && !keyPressed(keyRightCtrl) &&
@@ -241,7 +256,7 @@ func insertAtFocus(target focusTarget, text string) error {
 			}
 		}
 	}
-	if currentFocus() != target {
+	if !windowHasFocus(target.window) {
 		return fmt.Errorf("the original destination no longer has focus")
 	}
 	sent, _, err := sendInput.Call(uintptr(len(inputs)), uintptr(unsafe.Pointer(&inputs[0])), unsafe.Sizeof(inputs[0]))

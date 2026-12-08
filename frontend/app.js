@@ -202,7 +202,7 @@ function publishCaptureOverlay() {
     modelStatus || "Release Ctrl+Win to insert";
   queuedOverlay = {
     phase, compact: layout === "compact", language: captureLanguage,
-    text: phase === "history" ? "Focus changed. Dictation is saved in Clipboard." : captureText,
+    text: phase === "history" ? "Insertion stopped. Dictation is saved in Clipboard." : captureText,
     footer: insertionError && phase !== "history" ? insertionError : footer,
     palette: root.dataset.palette, levels: [...captureLevels]
   };
