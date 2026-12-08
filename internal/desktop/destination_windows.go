@@ -110,6 +110,33 @@ func (s *WindowService) checkedDestination(id uint64) (focusTarget,error) {
 	return target,nil
 }
 
+// The main DIT.tafono window is the only allowed temporary interruption.
+// Do not steal focus while the user is moving or interacting with the bar.
+func (s *WindowService) ownDestinationPause(target focusTarget) bool {
+	active, _, _ := getForegroundWindow.Call()
+	return target.window != 0 && active == uintptr(s.window.NativeWindow()) &&
+		s.rememberedWindow() == target.window && !s.panelOpen.Load()
+}
+
+// On explicit stop, return to the original destination only if our own
+// window is active and there is still text to insert. Never redirect text
+// to another application.
+func (s *WindowService) restoreClickDestination(target focusTarget) error {
+	if !s.ownDestinationPause(target) {
+		return fmt.Errorf("the original destination lost focus")
+	}
+	ok, _, _ := setForegroundWindow.Call(target.window)
+	focusLog("final restore hwnd=%#x result=%d", target.window, ok)
+	deadline := time.Now().Add(300*time.Millisecond)
+	for !windowHasFocus(target.window) {
+		if !s.ownDestinationPause(target) || time.Now().After(deadline) {
+			return fmt.Errorf("could not restore the original destination to insert the final text")
+		}
+		time.Sleep(10*time.Millisecond)
+	}
+	return nil
+}
+
 // ReviseDictation is the clicked microphone path: only cumulative text
 // revisions, no synthesized Ctrl or Win key events.
 func (s *WindowService) ReviseDictation(id uint64,text string,final bool) (accepted bool, err error) {
@@ -126,7 +153,26 @@ func (s *WindowService) ReviseDictation(id uint64,text string,final bool) (accep
 			focusLog("revision failed id=%d target=%#x foreground=%#x error=%v", id, s.destination.window, active.window, err)
 		}
 	}()
-	target,err:=s.checkedDestination(id)
+	// Check the lease before considering the own-window exception.
+	target := s.destination
+	if id != s.destinationID || target.window == 0 {
+		return false, fmt.Errorf("the dictation destination is no longer available")
+	}
+	if s.ownDestinationPause(target) {
+		if s.insertion.failed {
+			return false, fmt.Errorf("insertion stopped for this dictation")
+		}
+		if s.insertion.text == text {
+			return true, nil // Nothing remains to send, including on stop.
+		}
+		if !final {
+			return false, nil // Keep the latest snapshot pending.
+		}
+		if err := s.restoreClickDestination(target); err != nil {
+			return false, err
+		}
+	}
+	target,err = s.checkedDestination(id)
 	if err!=nil{return false,err}
 	return s.insertion.apply(text,func(edit textRevision)(bool,error){
 		guard:=func()bool{
@@ -136,10 +182,14 @@ func (s *WindowService) ReviseDictation(id uint64,text string,final bool) (accep
 		if final{wait=2*time.Second}
 		deadline:=time.Now().Add(wait)
 		for {
-			if !guard() || !windowHasFocus(target.window){return false,fmt.Errorf("the original destination lost focus")}
+			if !guard() || !windowHasFocus(target.window) {
+				if !final && s.ownDestinationPause(target) { return false, nil }
+				return false,fmt.Errorf("the original destination lost focus")
+			}
 			if !revisionOtherModifier() && revisionPressedCtrl()==0 {
 				sent,_,err:=sendRevision(target,edit,0,guard)
 				if err==nil{return true,nil}
+				if sent == 0 && !final && s.ownDestinationPause(target) { return false, nil }
 				if sent!=0 || !guard() || !windowHasFocus(target.window) ||
 					(!revisionOtherModifier() && revisionPressedCtrl()==0) {
 					return false,err
