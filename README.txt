@@ -151,3 +151,6 @@ Keep the extracted application files together.
 Project: https://github.com/bilo1967/DIT.tafono
 Kroko: https://kroko.ai/
 Third-party attribution information is in the licenses folder.
+
+The original DIT.tafono code is licensed under Apache License 2.0.
+See LICENSE and NOTICE for the licence and author attribution.

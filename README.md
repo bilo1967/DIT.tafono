@@ -73,3 +73,9 @@ The [Windows workflow](https://github.com/bilo1967/DIT.tafono/actions/workflows/
 The Windows app build downloads the [versioned Kroko hot words runtime](https://github.com/bilo1967/dit-asrlib/releases/tag/kroko-pro-1.12.9-hotwords-724f9d99a9f6) and verifies its pinned SHA-256. It also checks that the packaged server supports token export and confirmation of loaded hot words. To use another compatible prebuilt runtime, set both repository variables `KROKO_WINDOWS_RUNTIME_URL` and `KROKO_WINDOWS_RUNTIME_SHA256` to its archive URL and digest. The Go build does not compile Kroko.
 
 Native Kroko compilation, patches and runtime publication are maintained centrally in [dit-asrlib](https://github.com/bilo1967/dit-asrlib). The previous DIT.tafono runtime release remains available for older builds.
+
+## License
+
+Copyright 2026 Gabriele Carioli, DIT - University of Bologna.
+The original application code is licensed under the [Apache License 2.0](LICENSE).
+See [NOTICE](NOTICE) for attribution and [licenses/](licenses/) for third-party notices. Kroko runtime and models remain subject to their own terms.
