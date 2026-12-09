@@ -1000,6 +1000,17 @@ $("#clear-history").onclick = async () => {
 demoCheck.onchange = async () => {
   if (!await submitPanelChange("demo", demoCheck.checked)) demoCheck.checked = demo;
 };
+$("#refresh-devices").onclick = async () => {
+  const button = $("#refresh-devices");
+  button.disabled = true;
+  try {
+    await loadDevices(true);
+  } catch {
+    showNotice("Could not refresh audio devices.");
+  } finally {
+    button.disabled = false;
+  }
+};
 deviceSelect.onchange = async () => {
   if (!await submitPanelChange("device", deviceSelect.value)) deviceSelect.value = device;
 };

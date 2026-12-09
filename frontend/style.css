@@ -364,3 +364,9 @@ html[data-layout="compact"] .browser .shell { width: min(320px, calc(100vw - 24p
 .compact-status { white-space: normal; }
 .compact .meter { gap: 2px; }
 .compact .meter > i { flex: 1 1 3px; min-width: 1px; max-width: 3px; }
+
+.device-row { display: grid; grid-template-columns: minmax(0, 1fr) 34px; gap: 3px; align-items: stretch; }
+.device-row select { height: 34px; }
+.device-row .icon { width: 34px; height: 34px; color: var(--accent); border: 1px solid var(--line); border-radius: 6px; background: var(--paper); }
+.device-row .icon:hover { border-color: var(--accent); }
+.device-row .icon:disabled { opacity: .5; cursor: default; }

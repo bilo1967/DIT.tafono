@@ -132,7 +132,8 @@ async function main() {
         navigator.mediaDevices.enumerateDevices = async () => microphoneOpen ? [
           defaultInput,
           {kind: "audioinput", deviceId: "built-in", label: "Built-in Microphone"},
-          {kind: "audioinput", deviceId: "usb", label: "USB Microphone"}
+          {kind: "audioinput", deviceId: "usb", label: "USB Microphone"},
+          ...(window.testExtraMicrophone ? [{kind: "audioinput", deviceId: "extra", label: "Extra Microphone"}] : [])
         ] : [defaultInput];
         navigator.mediaDevices.getUserMedia = async constraints => {
           if (!constraints.audio || constraints.video) throw Error("Unexpected media request");
@@ -210,6 +211,11 @@ async function main() {
       ]);
       assert.equal(await microphones.inputValue(), "usb");
       assert.equal(await settings.locator("html").getAttribute("data-test-microphone-stopped"), "true");
+      checkpoint = "microphone-refresh";
+      await settings.evaluate(() => { window.testExtraMicrophone = true; });
+      await settings.getByRole("button", {name: "Refresh audio devices"}).click();
+      await microphones.locator('option[value="extra"]').waitFor({state: "attached"});
+      assert.equal(await microphones.inputValue(), "usb");
       checkpoint = "model-selector";
       await settings.getByRole("button", {name: "Active Community 64-L"}).waitFor();
       await settings.getByText("Build 123", {exact: true}).waitFor();
