@@ -115,3 +115,28 @@ test("interim uses original token whitespace to repair the preceding final",()=>
   assert.equal(a.text,"Il via");
   assert.equal(a.push("le d'ingresso"),"Il viale d'ingresso");
 });
+
+
+test("literal email survives cumulative punctuation formatting",()=>{
+  const a=createKrokoAssembler(()=>[...rules,{t:"metti email",r:"gabriele.carioli@example.it"}]);
+  assert.equal(a.preview("La mia email è metti email punto fermo"),"La mia email è gabriele.carioli@example.it. ");
+  assert.equal(a.push("La mia email è metti"),"La mia email è metti");
+  assert.equal(a.push(" email punto fermo"),"La mia email è gabriele.carioli@example.it. ");
+  assert.equal(a.push(" poi continuiamo"),"La mia email è gabriele.carioli@example.it. Poi continuiamo");
+});
+
+test("literal replacements preserve case, punctuation, spacing and dollar signs",()=>{
+  const a=createKrokoAssembler(()=>[
+    ...rules,
+    {t:"metti sito",r:"https://www.example.it/a?x=1&y=2"},
+    {t:"metti ip",r:"192.168.1.100"},
+    {t:"metti codice",r:"foo.  bar($&)"}
+  ]);
+  assert.equal(a.preview("metti sito punto fermo metti ip virgola metti codice"),
+    "https://www.example.it/a?x=1&y=2. 192.168.1.100, foo.  bar($&)");
+});
+
+test("capitalization command and punctuation retain their formatting",()=>{
+  const a=createKrokoAssembler(()=>[...rules,{t:"maiuscola",r:"#M"}]);
+  assert.equal(a.preview("una parola maiuscola ciao punto fermo a capo"),"Una parola Ciao.\n");
+});

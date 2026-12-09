@@ -17,14 +17,19 @@ function keywordPattern(commands) {
 
 // An explicit command outranks one adjacent native punctuation character,
 // either before or after it. Keep the complete command until this is decidable.
-export function krokoReplaceCommands(raw, commands) {
+export function krokoReplaceCommands(raw, commands, review = text => text) {
   const rules=normalizeVoiceCommands(commands).filter(({t})=>t.trim());
   const regex=keywordPattern(rules);
   const source=normalizeKrokoEllipsis(raw);
-  if(!regex) return source;
+  if(!regex) return review(source);
   const markers=[];
+  // Pick a marker prefix absent from both recognition and replacement text.
+  let prefix="\uE010";
+  while(source.includes(prefix) || rules.some(({r})=>r.includes(prefix))) prefix+="\uE010";
+  // A repeated private-use prefix can still occur in a longer source run;
+  // the loop above guarantees the complete prefix is absent.
   let text=source.replace(regex,matched=>{
-    const marker="\uE010"+markers.length+"\uE011";
+    const marker=prefix+markers.length+"\uE011";
     const rule=rules.find(({t})=>t.toLocaleLowerCase("it-IT")===matched.toLocaleLowerCase("it-IT"));
     markers.push({marker,spoken:matched,replacement:rule.r});
     return marker;
@@ -36,9 +41,24 @@ export function krokoReplaceCommands(raw, commands) {
   }
   // Replace protected markers directly: re-matching spoken keywords would fail
   // when removal of the preceding comma also removes the word separator.
-  for(const {marker,replacement} of markers) text=text.replaceAll(marker,replacement);
-  return text.replace(/#M[ \t]*([a-zà-ÿ])/giu,
-    (_,letter)=>letter.toLocaleUpperCase("it-IT"));
+  // Punctuation, symbols, whitespace and the existing #M capitalization
+  // command still participate in formatting. All other values are literal.
+  const literals=new Map();
+  for(const {marker,replacement} of markers) {
+    if (/^[\p{P}\p{S}\s]*$/u.test(replacement) || replacement.trim()==="#M") {
+      text=text.replaceAll(marker,()=>replacement);
+    } else {
+      literals.set(marker,replacement);
+    }
+  }
+  text=review(text.replace(/#M[ \t]*([a-zà-ÿ])/giu,
+    (_,letter)=>letter.toLocaleUpperCase("it-IT")));
+  // Restore in one pass so inserted strings are never interpreted again.
+  if(literals.size) {
+    const pattern=new RegExp([...literals.keys()].map(escapeRegExp).join("|"),"gu");
+    text=text.replace(pattern,marker=>literals.get(marker));
+  }
+  return text;
 }
 
 function reviewKrokoText(text) {
@@ -54,7 +74,7 @@ function reviewKrokoText(text) {
 export function createKrokoAssembler(getCommands=()=>[]) {
   let rawText="";
   let rendered="";
-  const render = raw => reviewKrokoText(krokoReplaceCommands(raw,getCommands()));
+  const render = raw => krokoReplaceCommands(raw,getCommands(),reviewKrokoText);
   return {
     preview(raw) {
       // Interims replace the current uncommitted segment, not the
