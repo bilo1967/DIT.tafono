@@ -200,7 +200,7 @@ function publishCaptureOverlay() {
   overlayVisible = Boolean(phase);
   const footer = phase === "history" ? (capturePhase ? "Click mic to finish" : "Text available in Clipboard") :
     capturePhase === "transcribing" ? "Finishing dictation" :
-    modelStatus || "Release Ctrl+Win to insert";
+    modelStatus || (micStatus === "Paused" ? "Paused" : "Release Ctrl+Win to insert");
   queuedOverlay = {
     phase, compact: layout === "compact", language: captureLanguage,
     text: phase === "history" ? insertionError : captureText,
@@ -311,7 +311,7 @@ function displayLayout() {
   root.dataset.layout = layout;
 }
 
-async function changeLayout(next) {
+async function changeLayout(next, voice = false) {
   if (next === layout) return;
   const previous = layout;
   closePanel(false);
@@ -320,7 +320,7 @@ async function changeLayout(next) {
   try {
     if (runtime) await runtime.Call.ByName(services.window + "SetCompact", next === "compact");
     publishCaptureOverlay();
-    if (!native || next === "full")
+    if (!voice && (!native || next === "full"))
       (next === "compact" ? $("#compact [data-layout]") : $("#full [data-layout]")).focus({preventScroll: true});
   } catch {
     layout = previous;
@@ -884,7 +884,37 @@ async function showPanel(trigger) {
   openPanel.querySelector("[data-dismiss]").focus();
 }
 
+let voiceStopRelease = null;
+let voiceLayoutQueue = Promise.resolve();
+
+function handleVoiceAction(action) {
+  switch (action) {
+    case "%PAUSE%": if (active) displayStatus("Paused"); break;
+    case "%RESUME%": if (active) displayStatus("Listening"); break;
+    case "%MINIMIZE%":
+    case "%MAXIMIZE%":
+      voiceLayoutQueue = voiceLayoutQueue.then(() => changeLayout(action === "%MINIMIZE%" ? "compact" : "full", true));
+      break;
+    case "%STOP%":
+      if (!active) break;
+      if (captureMode === "shortcut" && !destination) {
+        // Stop audio now, but keep the normal release-time destination.
+        destination = new Promise(resolve => { voiceStopRelease = resolve; });
+      }
+      held = latched = false;
+      syncMic();
+      break;
+  }
+}
+
 function setHeld(value, releaseWindow) {
+  if (native && !value && voiceStopRelease) {
+    const resolve = voiceStopRelease;
+    voiceStopRelease = null;
+    resolve(runtime.Call.ByName(services.window + "CaptureReleasedDestination", releaseWindow || 0)
+      .then(id => ({id}), error => ({error})));
+    return;
+  }
   if (native && value && panelTrigger) return;
   if (native && !value && active && captureMode === "shortcut" && !destination) {
     // Capture the window reported by the keyboard hook at release, before
@@ -1123,6 +1153,7 @@ if (externalPanel) {
           captureLanguage = language || captureLanguage;
           publishCaptureOverlay();
         },
+        onAction: handleVoiceAction,
         onFinal: receiveDictation,
         onSnapshot: showDictationText,
         onLevel: pulse,

@@ -18,7 +18,7 @@ function keywordPattern(commands) {
 // An explicit command outranks one adjacent native punctuation character,
 // either before or after it. Keep the complete command until this is decidable.
 export function krokoReplaceCommands(raw, commands, review = text => text) {
-  const rules=normalizeVoiceCommands(commands).filter(({t})=>t.trim());
+  const rules=normalizeVoiceCommands(commands).filter(({t,r})=>t.trim() && !isOperationalCommand(r));
   const regex=keywordPattern(rules);
   const source=normalizeKrokoEllipsis(raw);
   if(!regex) return review(source);
@@ -68,13 +68,73 @@ function reviewKrokoText(text) {
     (_,spaces,letter)=>spaces+letter.toLocaleUpperCase("it-IT"));
 }
 
+// Operational commands are evaluated before ordinary replacements.
+// Replaying the raw transcript makes preview filtering independent of the
+// committed action cursor. Actions themselves are dispatched only on finals.
+export function isOperationalCommand(value) {
+  return ["%PAUSE%","%RESUME%","%STOP%","%MINIMIZE%","%MAXIMIZE%"].includes(value);
+}
+
+function operationalText(raw, commands, holdSuffix=true) {
+  const rules=normalizeVoiceCommands(commands).filter(({t,r})=>t.trim() && isOperationalCommand(r))
+    .map(({t,r})=>({t:t.trim(),r}));
+  const regex=keywordPattern(rules);
+  if(!regex) return {text:raw,actions:[]};
+  const actions=[];
+  let text="", cursor=0, paused=false, stopped=false, afterAction=false;
+  function append(piece) {
+    if(afterAction) piece=piece.replace(/^[ \t]*[.,;:!?…]/u,"");
+    afterAction=false;
+    if(!paused && !stopped) text+=piece;
+  }
+  for(const match of raw.matchAll(regex)) {
+    append(raw.slice(cursor,match.index));
+    const action=rules.find(({t})=>t.toLocaleLowerCase("it-IT")===match[0].toLocaleLowerCase("it-IT")).r;
+    actions.push({offset:match.index,action});
+    cursor=match.index+match[0].length;
+    afterAction=true;
+    if(action==="%PAUSE%") paused=true;
+    else if(action==="%RESUME%") paused=false;
+    else if(action==="%STOP%") {stopped=true;break;}
+  }
+  if(!stopped) {
+    let tail=raw.slice(cursor);
+    if(holdSuffix) {
+      const lower=tail.toLocaleLowerCase("it-IT");
+      for(let i=0;i<tail.length;i++) {
+        if(i && /[\p{L}\p{N}]/u.test(tail[i-1])) continue;
+        const suffix=lower.slice(i).trimEnd();
+        if(suffix && rules.some(({t})=>t.toLocaleLowerCase("it-IT").startsWith(suffix))) {
+          tail=tail.slice(0,i);break;
+        }
+      }
+    }
+    append(tail);
+  }
+  return {text,actions};
+}
+
 // Send every complete recognition result immediately. Reprocess the cumulative
 // native text when later segments supply punctuation or finish a voice command:
 // the Room already replaces the previous subtitle snapshot by revision number.
-export function createKrokoAssembler(getCommands=()=>[]) {
+export function createKrokoAssembler(getCommands=()=>[], onAction=()=>{}) {
   let rawText="";
   let rendered="";
-  const render = raw => krokoReplaceCommands(raw,getCommands(),reviewKrokoText);
+  const executed=new Set();
+  const render = (raw,commit=false,holdSuffix=true) => {
+    const commands=getCommands();
+    const result=operationalText(raw,commands,holdSuffix);
+    const text=krokoReplaceCommands(result.text,commands.filter(({r})=>!isOperationalCommand(r)),reviewKrokoText);
+    if(commit) {
+      rendered=text;
+      for(const {offset,action} of result.actions) {
+        if(executed.has(offset)) continue;
+        executed.add(offset);
+        onAction(action);
+      }
+    }
+    return text;
+  };
   return {
     preview(raw) {
       // Interims replace the current uncommitted segment, not the
@@ -84,12 +144,12 @@ export function createKrokoAssembler(getCommands=()=>[]) {
     push(raw) {
       // Token spacing is significant: never trim or insert separators here.
       rawText+=String(raw??"");
-      rendered=render(rawText);
+      rendered=render(rawText,true);
       return rendered;
     },
-    flush(){return rendered;},
+    flush(){return render(rawText,true,false);},
     discardPending(){},
-    reset(){rawText="";rendered="";},
+    reset(){rawText="";rendered="";executed.clear();},
     get pending(){return "";},
     get text(){return rendered;}
   };

@@ -140,3 +140,32 @@ test("capitalization command and punctuation retain their formatting",()=>{
   const a=createKrokoAssembler(()=>[...rules,{t:"maiuscola",r:"#M"}]);
   assert.equal(a.preview("una parola maiuscola ciao punto fermo a capo"),"Una parola Ciao.\n");
 });
+
+
+test("operational commands are consumed, including across segments, and previews never execute them",()=>{
+  const actions=[];
+  const a=createKrokoAssembler(()=>[...rules,
+    {t:"sospendi dettatura",r:"%PAUSE%"},{t:"riprendi dettatura",r:"%RESUME%"},
+    {t:"ferma dettatura",r:"%STOP%"},{t:"espandi finestra",r:"%MAXIMIZE%"},
+    {t:"riduci finestra",r:"%MINIMIZE%"}],action=>actions.push(action));
+  assert.equal(a.preview("prima sospendi dettatura parole private"),"Prima ");
+  assert.deepEqual(actions,[]);
+  assert.equal(a.push("prima sospendi"),"Prima ");
+  assert.equal(a.push(" dettatura. parole private riprendi"),"Prima ");
+  assert.deepEqual(actions,["%PAUSE%"]);
+  assert.equal(a.preview(" dettatura. seconda"),"Prima seconda");
+  assert.deepEqual(actions,["%PAUSE%"]);
+  assert.equal(a.push(" dettatura. seconda espandi finestra riduci finestra"),"Prima seconda ");
+  assert.deepEqual(actions,["%PAUSE%","%RESUME%","%MAXIMIZE%","%MINIMIZE%"]);
+  assert.equal(a.push(" ferma dettatura parole dopo stop"),"Prima seconda ");
+  assert.equal(a.push(" altre parole"),"Prima seconda ");
+  assert.deepEqual(actions,["%PAUSE%","%RESUME%","%MAXIMIZE%","%MINIMIZE%","%STOP%"]);
+  a.reset();
+  assert.equal(a.push("nuova frase"),"Nuova frase");
+});
+
+test("incomplete operational prefix is restored on normal flush",()=>{
+  const a=createKrokoAssembler(()=>[{t:"ferma dettatura",r:"%STOP%"}]);
+  assert.equal(a.push("non si ferma"),"Non si ");
+  assert.equal(a.flush(),"Non si ferma");
+});

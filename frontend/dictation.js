@@ -18,7 +18,7 @@ function downloadStatus(packet) {
 
 // Audio capture and decoding start together so the beginning of a dictation can
 // be buffered while the model loads. The decoder owns the authoritative finals.
-export function createDictation({openStream, getCommands, onStatus, onReady = () => {}, onFinal, onSnapshot, onLevel, onEnd}) {
+export function createDictation({openStream, getCommands, onStatus, onReady = () => {}, onAction = () => {}, onFinal, onSnapshot, onLevel, onEnd}) {
   let session;
 
   function closeAudio(current) {
@@ -41,7 +41,9 @@ export function createDictation({openStream, getCommands, onStatus, onReady = ()
     onLevel(0, 0);
     // Preserve the last visible hypothesis if the decoder fails.
     // On a normal stop, the authoritative result is the final snapshot.
-    const text = error ? current.snapshot : current.assembler.text;
+    const previous = current.assembler.text;
+    const text = error ? current.snapshot : current.assembler.flush();
+    if (!error && text !== previous) onFinal(text);
     onSnapshot(text, false);
     onEnd(error, text);
   }
@@ -132,7 +134,8 @@ export function createDictation({openStream, getCommands, onStatus, onReady = ()
   function start(device) {
     if (session) return false;
     const commands = getCommands();
-    const current = session = {assembler: createKrokoAssembler(() => commands), snapshot: "", frames: [], started: performance.now()};
+    const current = session = {actions: [], snapshot: "", frames: [], started: performance.now()};
+    current.assembler = createKrokoAssembler(() => commands, action => current.actions.push(action));
     onStatus("Loading Kroko…");
     try {
       const stream = current.stream = openStream();
@@ -161,6 +164,7 @@ export function createDictation({openStream, getCommands, onStatus, onReady = ()
             current.snapshot = current.assembler.push(packet.tokenText ?? packet.text);
             onFinal(current.snapshot);
             onSnapshot(current.snapshot, false);
+            for (const action of current.actions.splice(0)) onAction(action);
             break;
           case "done":
             finish(current);
