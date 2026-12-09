@@ -64,7 +64,7 @@ jobs:
           }
           $LASTEXITCODE = 0
           Copy-Item licenses dist/ -Recurse
-          Copy-Item README.md dist/README.txt
+          Copy-Item README.txt dist/README.txt
           'DIT.tafono Portable initializes portable configuration here on first launch.' | Set-Content dist/config/README.txt
           'Kroko models are downloaded here on first use.' | Set-Content dist/models/README.txt
       - name: Smoke test Community on the resident Kroko server
